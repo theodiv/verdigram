@@ -3,6 +3,7 @@
 Catch a refused or altered message before your bot sends it.
 
 [![MSRV: 1.85+](https://img.shields.io/badge/dynamic/toml?url=https://raw.githubusercontent.com/theodiv/verdigram/main/Cargo.toml&query=$.package['rust-version']&style=flat-square&label=MSRV)](https://www.rust-lang.org/tools/install)
+[![CI](https://img.shields.io/github/actions/workflow/status/theodiv/verdigram/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/theodiv/verdigram/actions/workflows/ci.yml)
 
 ---
 

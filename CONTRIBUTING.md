@@ -103,3 +103,7 @@ subject on `main`, and must follow
   the pull request resolves that issue.
 - A breaking change adds `!` after the scope, and its description states what
   callers must change in a `**Breaking:**` line.
+
+CI refuses a title with a type or scope not listed here, an uppercase summary, a
+trailing period, or more than 68 characters; `scripts/check-title.sh "<title>"`
+runs the same check before a pull request opens.
