@@ -1,0 +1,9 @@
+# Build output
+/target/
+
+# Snapshot drafts
+*.pending-snap
+*.snap.new
+
+# Property test failures
+proptest-regressions/

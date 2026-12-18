@@ -1,0 +1,12 @@
+* text=auto eol=lf
+
+# Diff drivers
+*.md diff=markdown
+*.sh diff=bash
+*.rs diff=rust
+
+# Generated files
+Cargo.lock linguist-generated
+
+# Test data, kept byte for byte
+tests/data/** -text

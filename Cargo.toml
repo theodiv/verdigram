@@ -1,0 +1,62 @@
+[package]
+name = "verdigram"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Telegram message formatting checker ported from the Bot API server"
+readme = "README.md"
+repository = "https://github.com/theodiv/verdigram"
+license = "MIT AND BSL-1.0"
+keywords = ["html", "markdown", "tdlib", "telegram-bot", "testing"]
+categories = [
+  "command-line-utilities",
+  "development-tools::testing",
+  "parser-implementations",
+  "text-processing",
+]
+include = ["/src/**", "/Cargo.toml", "/README.md", "/LICENSE*"]
+autotests = false
+
+[features]
+default = ["cli"]
+cli = []
+
+[[bin]]
+name = "verdigram"
+path = "src/main.rs"
+required-features = ["cli"]
+
+[[test]]
+name = "api"
+path = "tests/api/main.rs"
+
+[[test]]
+name = "cli"
+path = "tests/cli/main.rs"
+required-features = ["cli"]
+
+[[test]]
+name = "differential"
+path = "tests/differential/main.rs"
+
+[lints.clippy]
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+dbg_macro = "warn"
+expect_used = "warn"
+incompatible_msrv = "warn"
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"
+mod_module_files = "warn"
+panic = "warn"
+print_stderr = "warn"
+print_stdout = "warn"
+todo = "warn"
+unimplemented = "warn"
+unwrap_used = "warn"
+
+[lints.rust]
+missing_docs = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unreachable_pub = "warn"
+unsafe_code = "forbid"
