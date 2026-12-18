@@ -1,0 +1,85 @@
+name: Report a bug
+description: Errors, crashes, and behavior that contradicts the documentation.
+title: "bug: <short description>"
+labels: [bug, triage]
+body:
+  - type: checkboxes
+    id: preflight-checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: >-
+            The defect is not already reported in
+            [open issues](https://github.com/theodiv/verdigram/issues?q=is:issue+state:open).
+          required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: >-
+        The output of `verdigram --version`, or the version of `verdigram`
+        in `Cargo.lock`.
+    validations:
+      required: true
+
+  - type: input
+    id: rust-version
+    attributes:
+      label: Rust version
+      description: The output of `rustc --version`.
+    validations:
+      required: true
+
+  - type: input
+    id: operating-system
+    attributes:
+      label: Operating system
+      placeholder: Ubuntu 24.04 LTS
+    validations:
+      required: true
+
+  - type: input
+    id: installation-method
+    attributes:
+      label: Installation method
+      placeholder: cargo add, cargo install, or a clone
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: The observed behavior, then the expected behavior.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps-to-reproduce
+    attributes:
+      label: Steps to reproduce
+      description: >-
+        The smallest command line or code snippet, with its input, that shows
+        the defect in the released project.
+    validations:
+      required: true
+
+  - type: textarea
+    id: observed-output
+    attributes:
+      label: Observed output
+      description: >-
+        The output, log lines, or error, exactly as written, each secret and
+        each piece of personal data replaced with `REDACTED`.
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: additional-context
+    attributes:
+      label: Additional context
+      description: Anything a maintainer cannot infer.
+    validations:
+      required: false

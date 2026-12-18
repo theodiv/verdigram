@@ -1,6 +1,8 @@
 //! The binary, run as its callers run it.
 
 use std::env;
+use std::fs;
+use std::path::Path;
 use std::process::{Command, Output};
 
 /// The name the binary's version line and diagnostics open with.
@@ -14,6 +16,30 @@ fn run(args: &[&str]) -> Output {
         command.env("LLVM_PROFILE_FILE", profile);
     }
     command.output().expect("the binary runs")
+}
+
+/// Returns the help block under Usage in the reference.
+fn reference_help() -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/cli.md");
+    let text = fs::read_to_string(path).expect("the reference reads");
+    let usage = text
+        .find("\n## Usage\n")
+        .expect("the reference has a Usage section");
+    let fence = usage
+        + text[usage..]
+            .find("```text\n")
+            .expect("Usage holds a text block");
+    let start = fence + "```text\n".len();
+    let end = start + text[start..].find("```").expect("the text block closes");
+    text[start..end].to_owned()
+}
+
+#[test]
+fn help_prints_what_the_reference_shows() {
+    let out = run(&["--help"]);
+    assert!(out.status.success());
+    assert_eq!(String::from_utf8_lossy(&out.stdout), reference_help());
+    assert!(out.stderr.is_empty());
 }
 
 #[test]

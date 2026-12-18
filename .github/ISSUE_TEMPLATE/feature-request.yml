@@ -1,0 +1,84 @@
+name: Request a feature
+description: Proposals for new features or changes to existing behavior.
+title: "feat: <short description>"
+labels: [feat, triage]
+body:
+  - type: checkboxes
+    id: preflight-checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: >-
+            The feature is not already proposed in
+            [open issues](https://github.com/theodiv/verdigram/issues?q=is:issue+state:open).
+          required: true
+        - label: >-
+            The feature fits the project's scope: A change belongs here when it
+            decides a formatted-text field's verdict as the pinned Bot API
+            server does, or delivers that verdict through the library, the
+            program, or the binding.
+          required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: >-
+        The output of `verdigram --version`, or the version of `verdigram`
+        in `Cargo.lock`.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: feature-area
+    attributes:
+      label: Feature area
+      description: The part of the project the feature concerns.
+      options:
+        - Library API and verdicts
+        - Command-line program
+        - Python package and its native module
+        - Bot API server checks, methods, and errors
+        - HTML, MarkdownV2, and Markdown parse modes
+        - Entity validation, fixing, encoding, and read-back
+        - Link checks and URL rewriting
+        - JSON decoding of the entities parameter
+        - Text cleaning, lengths, and UTF-16 offsets
+        - Reference program and recorded answers
+        - Pin moves to newer upstream commits
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem-statement
+    attributes:
+      label: Problem statement
+      description: The capability that is missing, then what its absence costs.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposed-solution
+    attributes:
+      label: Proposed solution
+      description: >-
+        The behavior the feature should have, in prose, with no code or
+        configuration blocks.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives-considered
+    attributes:
+      label: Alternatives considered
+      description: The workaround in use, and its limit.
+    validations:
+      required: false
+
+  - type: textarea
+    id: additional-context
+    attributes:
+      label: Additional context
+      description: Specifications, or comparable tools.
+    validations:
+      required: false

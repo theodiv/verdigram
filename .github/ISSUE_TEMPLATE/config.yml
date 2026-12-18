@@ -1,0 +1,12 @@
+blank_issues_enabled: false
+
+contact_links:
+  - name: Ask a question
+    url: https://github.com/theodiv/verdigram/discussions/categories/q-a
+    about: Questions about using the project, and their answers.
+  - name: Start a discussion
+    url: https://github.com/theodiv/verdigram/discussions
+    about: Ideas and feedback that are neither a bug nor a feature request.
+  - name: Read the documentation
+    url: https://github.com/theodiv/verdigram/tree/main/docs
+    about: The reference, which may already answer the question.

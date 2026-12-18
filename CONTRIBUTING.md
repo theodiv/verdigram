@@ -3,6 +3,10 @@
 This document defines the standards, workflow, and expectations for all
 submissions.
 
+## Code of Conduct
+
+Every participant follows the [code of conduct](CODE_OF_CONDUCT.md).
+
 ## Code Layout
 
 Each domain holds one responsibility: `tdutils`, `tdlib`, `server`, `verdict`.
@@ -83,6 +87,12 @@ cargo clippy --fix --workspace --all-targets --all-features --locked
 3. Run every gate: `scripts/gates.sh`.
 4. Open the pull request from its template: state the why in its description,
    and mark each item of its checklist once it holds.
+
+Each change callers see adds an entry under `[Unreleased]` in the
+[changelog](CHANGELOG.md), in the pull request that makes it.
+
+Report a security defect as the [security policy](SECURITY.md) describes, never
+in a public issue or pull request.
 
 ## Commit Convention
 
