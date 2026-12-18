@@ -15,6 +15,11 @@ release is `0.1.0`.
 
 Rust 1.85 or later. No runtime dependencies.
 
+## Contributing
+
+The development setup, the gates, and the pull request process are in the
+[contributing guide](https://github.com/theodiv/verdigram/blob/main/CONTRIBUTING.md).
+
 ---
 
 Distributed under the

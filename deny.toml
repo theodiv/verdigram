@@ -1,0 +1,20 @@
+[graph]
+all-features = true
+
+[advisories]
+yanked = "deny"
+
+[bans]
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[licenses]
+allow = ["BSL-1.0", "MIT"]
+confidence-threshold = 0.93
+
+[licenses.private]
+ignore = true
+
+[sources]
+unknown-git = "deny"
+unknown-registry = "deny"
