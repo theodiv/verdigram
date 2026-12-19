@@ -45,6 +45,11 @@ OpenSSL and zlib. Their first run builds telegram-bot-api, which takes many
 minutes; later runs reuse that build, kept in `target/tmp/reference/` until
 `cargo clean` deletes it.
 
+The citation test (`cargo test --test citations`) reads each comment that cites
+telegram-bot-api's or TDLib's source and checks, in the same submodules at their
+pins, that the cited file declares the cited name; in a clone without them, it
+passes without checking anything.
+
 ## Toolchain
 
 `rust-toolchain.toml` pins the toolchain and its components, and `ci.yml` pins

@@ -17,7 +17,9 @@ use std::time::{Duration, Instant};
 
 use super::pins::{BOT_API_COMMIT, BOT_API_VERSION, TDLIB_COMMIT, TDLIB_VERSION};
 
-const CHECKOUT: &str = "tests/data/telegram_bot_api";
+/// The pinned checkout of telegram-bot-api, with its TDLib at `td`, below the
+/// package.
+pub(crate) const CHECKOUT: &str = "tests/data/telegram_bot_api";
 
 const DRIVER: &str = "the reference";
 
@@ -300,7 +302,14 @@ impl error::Error for Error {
     }
 }
 
-fn check_checkout(path: &Path, commit: &str, project: &str, version: &str) -> Result<(), Error> {
+/// Checks that `path` holds a checkout at `commit` of the CMake project
+/// `project` at `version`.
+pub(crate) fn check_checkout(
+    path: &Path,
+    commit: &str,
+    project: &str,
+    version: &str,
+) -> Result<(), Error> {
     let found = |found: String| Error::Checkout {
         path: path.to_owned(),
         found,
@@ -495,16 +504,7 @@ fn encode(request: &Request<'_>) -> String {
 mod tests {
     use super::*;
 
-    fn report(err: &dyn error::Error) -> String {
-        let mut text = err.to_string();
-        let mut source = err.source();
-        while let Some(cause) = source {
-            text.push_str(": ");
-            text.push_str(&cause.to_string());
-            source = cause.source();
-        }
-        text
-    }
+    use crate::support::errors::report;
 
     /// Returns each text with the verdict line derived by hand from the pinned
     /// code.
