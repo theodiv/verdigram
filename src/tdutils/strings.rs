@@ -32,7 +32,7 @@ fn is_space(c: u8) -> bool {
 
 // Ported from tdutils/td/utils/misc.h, trim(), without the early return that
 // spares copying a string with nothing to trim.
-fn trim(str: &[u8]) -> &[u8] {
+pub(crate) fn trim(str: &[u8]) -> &[u8] {
     let mut trimmed = str;
     while let [first, rest @ ..] = trimmed {
         if !is_space(*first) {

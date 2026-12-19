@@ -10,7 +10,7 @@
 use std::sync::LazyLock;
 
 // Ported from tdutils/td/utils/utf8.h, is_utf8_character_first_code_unit().
-fn is_utf8_character_first_code_unit(c: u8) -> bool {
+pub(crate) fn is_utf8_character_first_code_unit(c: u8) -> bool {
     (c & 0xC0) != 0x80
 }
 
@@ -24,7 +24,7 @@ fn utf8_length(str: &[u8]) -> usize {
 }
 
 // Ported from tdutils/td/utils/utf8.h, utf8_truncate().
-fn utf8_truncate(str: &[u8], mut length: usize) -> &[u8] {
+pub(crate) fn utf8_truncate(str: &[u8], mut length: usize) -> &[u8] {
     if str.len() > length {
         for (i, &c) in str.iter().enumerate() {
             if is_utf8_character_first_code_unit(c) {
