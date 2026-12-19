@@ -15,7 +15,7 @@ jobs:
   differential:
     name: Compare with pinned programs on fresh seed
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
 
     steps:
       - name: Check out source
@@ -23,11 +23,27 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check out pinned sources
+        run: git submodule update --init --recursive --depth 1
+
       - name: Install pinned toolchain
         run: rustup toolchain install
 
+      - name: Install C++ hash generator
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends gperf
+
+      - name: Hash compiler version
+        id: compiler-hash
+        run: printf 'compiler-hash=%s\n' "$(c++ --version | head -n 1 | sha256sum | cut -c 1-16)" >> "$GITHUB_OUTPUT"
+
       - name: Cache build output
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+
+      - name: Cache reference build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: target/tmp/reference
+          key: reference-${{ hashFiles('tests/support/pins.rs', 'tests/support/reference.cmake') }}-${{ steps.compiler-hash.outputs.compiler-hash }}
 
       - name: Run differential tests on seed ${{ github.run_id }}
         run: DIFFERENTIAL_SEED="$GITHUB_RUN_ID" DIFFERENTIAL_COUNT=10000 scripts/gates.sh differential
