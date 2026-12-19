@@ -17,6 +17,19 @@ mod error;
 mod pins;
 #[cfg_attr(
     not(test),
+    expect(
+        dead_code,
+        reason = "no port that reads through it has a caller outside the tests yet"
+    )
+)]
+mod runtime;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the port has no caller outside the tests yet")
+)]
+mod tdlib;
+#[cfg_attr(
+    not(test),
     expect(dead_code, reason = "the port has no caller outside the tests yet")
 )]
 mod tdutils;
