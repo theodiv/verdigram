@@ -1,6 +1,5 @@
 use super::*;
 
-/// Returns each character's UTF-8 encoding beside the character.
 fn characters() -> impl Iterator<Item = (char, Vec<u8>)> {
     (0..=u32::from(char::MAX))
         .filter_map(char::from_u32)

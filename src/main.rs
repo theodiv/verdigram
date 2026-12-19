@@ -9,10 +9,8 @@ use std::process::ExitCode;
 /// The name each diagnostic line opens with.
 const PROGRAM: &str = env!("CARGO_BIN_NAME");
 
-/// The line `--version` writes.
 const VERSION: &str = concat!(env!("CARGO_BIN_NAME"), " ", env!("CARGO_PKG_VERSION"));
 
-/// The text `--help` writes.
 const HELP: &str = "\
 Telegram message formatting checker ported from the Bot API server.
 
