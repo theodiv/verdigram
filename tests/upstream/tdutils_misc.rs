@@ -5,8 +5,6 @@
 // (arseny30@gmail.com) 2014-2026. Distributed under the Boost Software License,
 // Version 1.0; see LICENSE-BOOST.
 
-//! The tests of tdutils' general utilities, as far as the crate ports them.
-
 use crate::tdutils::utf8::check_utf8;
 
 // Ported from tdutils/test/misc.cpp, test_check_utf8().

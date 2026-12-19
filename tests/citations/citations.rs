@@ -59,14 +59,12 @@ const KEYWORDS: [&str; 34] = [
     "void",
 ];
 
-/// A citation of upstream source in a comment.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Citation {
     /// The line of the comment the citation starts on, counted from 1.
     pub(crate) line: usize,
     /// The upstream file's path, as the citation writes it.
     pub(crate) path: String,
-    /// What the citation names in the file.
     pub(crate) cited: Cited,
 }
 
@@ -82,13 +80,14 @@ impl fmt::Display for Citation {
     }
 }
 
-/// What a citation names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Cited {
     /// The file itself, which a ported module's header names with its
     /// project and the constant that pins it.
-    File { project: String, constant: String },
-    /// A declaration in the file.
+    File {
+        project: String,
+        constant: String,
+    },
     Name(Name),
     /// Nothing that reads as a name, after a path that reads as one: the
     /// citation's whole text.
@@ -598,13 +597,11 @@ impl<'a> NameParser<'a> {
     }
 }
 
-/// What a file of C++ or TL source declares.
 struct Declarations {
     tokens: Vec<String>,
     entries: Vec<Declaration>,
 }
 
-/// One declaration of a file.
 struct Declaration {
     /// Its qualified name, with namespaces left out.
     path: Vec<String>,

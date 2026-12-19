@@ -1,6 +1,5 @@
 use super::*;
 
-/// The bytes that `is_space` holds for.
 const SPACES: [u8; 6] = *b" \t\r\n\0\x0b";
 
 #[test]

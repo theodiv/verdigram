@@ -1,5 +1,3 @@
-//! The error type of the crate's fallible functions.
-
 use std::error;
 use std::fmt;
 

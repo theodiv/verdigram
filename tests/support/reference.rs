@@ -41,7 +41,6 @@ pub(crate) struct Request<'a> {
     pub(crate) field: &'a [u8],
 }
 
-/// The reference's driver, built from the pinned checkout.
 #[derive(Debug)]
 pub(crate) struct Reference {
     driver: PathBuf,
