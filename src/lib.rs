@@ -13,6 +13,16 @@
 )]
 
 mod error;
+#[expect(dead_code, reason = "no code reads the pins yet, which the ports cite")]
+mod pins;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the port has no caller outside the tests yet")
+)]
+mod tdutils;
+#[cfg(test)]
+#[path = "../tests/upstream/mod.rs"]
+mod upstream;
 
 pub use error::Error;
 
