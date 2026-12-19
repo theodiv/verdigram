@@ -31,6 +31,10 @@ name = "api"
 path = "tests/api/main.rs"
 
 [[test]]
+name = "citations"
+path = "tests/citations/main.rs"
+
+[[test]]
 name = "cli"
 path = "tests/cli/main.rs"
 required-features = ["cli"]
