@@ -39,6 +39,9 @@ required-features = ["cli"]
 name = "differential"
 path = "tests/differential/main.rs"
 
+[dev-dependencies]
+tempfile = { version = "3", default-features = false }
+
 [lints.clippy]
 allow_attributes = "warn"
 allow_attributes_without_reason = "warn"

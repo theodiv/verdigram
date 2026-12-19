@@ -37,6 +37,14 @@ an archive for each system, whose `shellcheck` goes on `PATH`.
 The differential tests (`cargo test --test differential -- --ignored`) build or
 run each program they compare with, so they need its toolchain, on Linux.
 
+They build the pinned telegram-bot-api, with its TDLib, from the repository's
+submodules, which `git clone --recurse-submodules` fetches, or
+`git submodule update --init --recursive` in a clone made without them, so they
+need TDLib's build tools: a C++ compiler, CMake, gperf, and the headers of
+OpenSSL and zlib. Their first run builds telegram-bot-api, which takes many
+minutes; later runs reuse that build, kept in `target/tmp/reference/` until
+`cargo clean` deletes it.
+
 ## Toolchain
 
 `rust-toolchain.toml` pins the toolchain and its components, and `ci.yml` pins

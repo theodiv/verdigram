@@ -4,6 +4,7 @@
 *.md diff=markdown
 *.sh diff=bash
 *.rs diff=rust
+*.cpp diff=cpp
 
 # Generated files
 Cargo.lock linguist-generated
