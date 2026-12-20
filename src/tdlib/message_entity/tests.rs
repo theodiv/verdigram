@@ -226,7 +226,11 @@ fn fix_formatted_text_refuses_malformed_input_with_upstreams_message() {
             None,
         )
         .expect_err(case);
-        assert_eq!((status.code(), status.message()), (400, *message), "{case}");
+        assert_eq!(
+            (status.code(), status.message()),
+            (400, message.as_bytes()),
+            "{case}"
+        );
     }
 }
 
