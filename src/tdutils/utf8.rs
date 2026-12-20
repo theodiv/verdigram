@@ -161,7 +161,7 @@ pub(crate) fn check_utf8(str: &[u8]) -> bool {
 }
 
 // Ported from tdutils/td/utils/utf8.cpp, utf8_utf16_length().
-fn utf8_utf16_length(str: &[u8]) -> usize {
+pub(crate) fn utf8_utf16_length(str: &[u8]) -> usize {
     let mut result: usize = 0;
     for &c in str {
         result = result
@@ -169,6 +169,42 @@ fn utf8_utf16_length(str: &[u8]) -> usize {
             .wrapping_add(usize::from((c & 0xf8) == 0xf0));
     }
     result
+}
+
+// Ported from tdutils/td/utils/utf8.cpp, utf8_utf16_truncate().
+fn utf8_utf16_truncate(str: &[u8], mut length: usize) -> &[u8] {
+    for (i, &c) in str.iter().enumerate() {
+        if is_utf8_character_first_code_unit(c) {
+            if length == 0 {
+                return str.get(..i).unwrap_or(str);
+            } else {
+                length = length.wrapping_sub(1);
+                if c >= 0xf0 {
+                    // A character of four bytes takes a surrogate pair.
+                    // A length that ends inside the pair wraps, as upstream's
+                    // size_t does, and keeps the rest of the text.
+                    length = length.wrapping_sub(1);
+                }
+            }
+        }
+    }
+    str
+}
+
+// Ported from tdutils/td/utils/utf8.cpp,
+// utf8_utf16_substr(Slice str, size_t offset).
+fn utf8_utf16_substr_from(str: &[u8], offset: usize) -> &[u8] {
+    if offset == 0 {
+        return str;
+    }
+    let offset_pos = utf8_utf16_truncate(str, offset).len();
+    str.get(offset_pos..).unwrap_or_default()
+}
+
+// Ported from tdutils/td/utils/utf8.cpp,
+// utf8_utf16_substr(Slice str, size_t offset, size_t length).
+pub(crate) fn utf8_utf16_substr(str: &[u8], offset: usize, length: usize) -> &[u8] {
+    utf8_utf16_truncate(utf8_utf16_substr_from(str, offset), length)
 }
 
 #[cfg(test)]

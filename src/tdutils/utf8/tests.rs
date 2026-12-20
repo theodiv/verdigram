@@ -112,3 +112,68 @@ fn utf8_utf16_length_counts_two_for_each_lead_byte_from_f0_to_f7() {
         assert_eq!(utf8_utf16_length(text), *expected, "{case}");
     }
 }
+
+#[test]
+fn utf8_utf16_truncate_keeps_the_text_up_to_its_first_length_code_units() {
+    let cases: &[(&str, &[u8], usize, &[u8])] = &[
+        ("a text of the length", b"abc", 3, b"abc"),
+        ("a text under the length", b"abc", 5, b"abc"),
+        ("a cut inside the text", b"abcd", 2, b"ab"),
+        ("a length of zero", b"abc", 0, b""),
+        (
+            "a surrogate pair counted as two",
+            "\u{1f600}ab".as_bytes(),
+            3,
+            "\u{1f600}a".as_bytes(),
+        ),
+        (
+            "a length that ends inside a surrogate pair",
+            "a\u{1f600}bc".as_bytes(),
+            2,
+            "a\u{1f600}bc".as_bytes(),
+        ),
+        (
+            "continuation bytes before the first character",
+            b"\x80\x80ab",
+            0,
+            b"\x80\x80",
+        ),
+    ];
+    for (case, text, length, expected) in cases {
+        assert_eq!(utf8_utf16_truncate(text, *length), *expected, "{case}");
+    }
+}
+
+#[test]
+fn utf8_utf16_substr_takes_length_code_units_from_offset() {
+    // Each case holds its name, its text, the offset, the length, and the
+    // substring.
+    type Case = (&'static str, &'static [u8], usize, usize, &'static [u8]);
+
+    let cases: &[Case] = &[
+        ("the whole text", b"abc", 0, 3, b"abc"),
+        ("a middle", b"abcd", 1, 2, b"bc"),
+        ("an offset past the end", b"abc", 5, 1, b""),
+        (
+            "an offset after a surrogate pair",
+            "\u{1f600}ab".as_bytes(),
+            2,
+            1,
+            b"a",
+        ),
+        (
+            "an offset inside a surrogate pair",
+            "a\u{1f600}bc".as_bytes(),
+            2,
+            1,
+            b"",
+        ),
+    ];
+    for (case, text, offset, length, expected) in cases {
+        assert_eq!(
+            utf8_utf16_substr(text, *offset, *length),
+            *expected,
+            "{case}"
+        );
+    }
+}
