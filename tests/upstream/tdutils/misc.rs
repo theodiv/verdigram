@@ -5,7 +5,25 @@
 // (arseny30@gmail.com) 2014-2026. Distributed under the Boost Software License,
 // Version 1.0; see LICENSE-BOOST.
 
+use crate::tdutils::strings::{full_split, split, to_integer, to_integer_safe};
 use crate::tdutils::utf8::check_utf8;
+
+// Ported from tdutils/test/misc.cpp, TEST(Misc, to_integer), without its
+// checks of unsigned and 16-bit types, which no path reads, so the port has no
+// to_integer() for them.
+#[test]
+fn misc_to_integer() {
+    assert_eq!(to_integer::<i32>(b"-1234567"), -1234567);
+    assert_eq!(to_integer::<i64>(b"-1234567"), -1234567);
+    assert_eq!(to_integer::<i64>(b"-12345678910111213"), -12345678910111213);
+
+    assert_eq!(to_integer_safe::<i32>(b"-1234567").ok(), Some(-1234567));
+    assert_eq!(to_integer_safe::<i64>(b"-1234567").ok(), Some(-1234567));
+    assert_eq!(
+        to_integer_safe::<i64>(b"-12345678910111213").ok(),
+        Some(-12345678910111213)
+    );
+}
 
 // Ported from tdutils/test/misc.cpp, test_check_utf8().
 fn test_check_utf8(str: &[u8], result: bool) {
@@ -62,4 +80,61 @@ fn misc_check_utf8() {
     test_check_utf8(b"\xF4\x8F\xC0\x80", false);
     test_check_utf8(b"\xF4\x8F\xC0\xBF", false);
     test_check_utf8(b"\xF4\x8F\xBF\xC0", false);
+}
+
+// Ported from tdutils/test/misc.cpp, test_split().
+fn test_split(str: &[u8], expected: (&[u8], &[u8])) {
+    assert_eq!(expected, split(str, b' '), "{}", str.escape_ascii());
+}
+
+// Ported from tdutils/test/misc.cpp, TEST(Misc, split).
+#[test]
+fn misc_split() {
+    test_split(b"", (b"", b""));
+    test_split(b" ", (b"", b""));
+    test_split(b"abcdef", (b"abcdef", b""));
+    test_split(b"abc def", (b"abc", b"def"));
+    test_split(b"a bcdef", (b"a", b"bcdef"));
+    test_split(b" abcdef", (b"", b"abcdef"));
+    test_split(b"abcdef ", (b"abcdef", b""));
+    test_split(b"ab cd ef", (b"ab", b"cd ef"));
+    test_split(b"ab cdef ", (b"ab", b"cdef "));
+    test_split(b" abcd ef", (b"", b"abcd ef"));
+    test_split(b" abcdef ", (b"", b"abcdef "));
+}
+
+// Ported from tdutils/test/misc.cpp,
+// test_full_split(td::Slice str, const td::vector<td::Slice> &expected).
+fn test_full_split(str: &[u8], expected: &[&[u8]]) {
+    let parts = full_split(str, b' ', usize::MAX);
+    assert_eq!(expected, parts, "{}", str.escape_ascii());
+}
+
+// Ported from tdutils/test/misc.cpp, test_full_split(td::Slice str, char c).
+fn test_full_split_by(str: &[u8], c: u8, max_parts: usize, expected: &[&[u8]]) {
+    let parts = full_split(str, c, max_parts);
+    assert_eq!(expected, parts, "{}", str.escape_ascii());
+}
+
+// Ported from tdutils/test/misc.cpp, TEST(Misc, full_split).
+#[test]
+fn misc_full_split() {
+    test_full_split(b"", &[]);
+    test_full_split(b" ", &[b"", b""]);
+    test_full_split(b"  ", &[b"", b"", b""]);
+    test_full_split(b"abcdef", &[b"abcdef"]);
+    test_full_split(b"abc def", &[b"abc", b"def"]);
+    test_full_split(b"a bcdef", &[b"a", b"bcdef"]);
+    test_full_split(b" abcdef", &[b"", b"abcdef"]);
+    test_full_split(b"abcdef ", &[b"abcdef", b""]);
+    test_full_split(b"ab cd ef", &[b"ab", b"cd", b"ef"]);
+    test_full_split(b"ab cdef ", &[b"ab", b"cdef", b""]);
+    test_full_split(b" abcd ef", &[b"", b"abcd", b"ef"]);
+    test_full_split(b" abcdef ", &[b"", b"abcdef", b""]);
+    test_full_split(b" ab cd ef ", &[b"", b"ab", b"cd", b"ef", b""]);
+    test_full_split(
+        b"  ab  cd  ef  ",
+        &[b"", b"", b"ab", b"", b"cd", b"", b"ef", b"", b""],
+    );
+    test_full_split_by(b"ab cd ef gh", b' ', 3, &[b"ab", b"cd", b"ef gh"]);
 }

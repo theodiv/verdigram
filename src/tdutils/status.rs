@@ -10,12 +10,12 @@
 #[derive(Debug)]
 pub(crate) struct Status {
     code: i32,
-    message: String,
+    message: Vec<u8>,
 }
 
 impl Status {
     // Ported from tdutils/td/utils/Status.h, Status::Error(int err, Slice message).
-    pub(crate) fn error(err: i32, message: impl Into<String>) -> Self {
+    pub(crate) fn error(err: i32, message: impl Into<Vec<u8>>) -> Self {
         Self {
             code: err,
             message: message.into(),
@@ -28,8 +28,9 @@ impl Status {
     }
 
     // Ported from tdutils/td/utils/Status.h, Status::message().
-    pub(crate) fn message(&self) -> &str {
-        &self.message
+    pub(crate) fn message(&self) -> &[u8] {
+        // Upstream reads the message as a C string, which ends at its first 0.
+        self.message.split(|&c| c == 0).next().unwrap_or_default()
     }
 }
 

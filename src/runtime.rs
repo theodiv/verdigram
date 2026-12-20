@@ -1,7 +1,10 @@
 //! The stand-ins for what the pinned C++ code takes from its compiler and
-//! standard library rather than from its source.
+//! libraries rather than from its source.
 
 use std::cmp::Ordering;
+use std::fmt;
+use std::net::Ipv6Addr;
+use std::ops::Not;
 
 /// Returns the byte of `str` at `index`, or 0 at its length and past it, where
 /// C++ reads the terminator a `std::string` keeps after its last byte.
@@ -23,6 +26,71 @@ pub(crate) fn sort<T>(v: &mut [T], less: impl Fn(&T, &T) -> bool) {
         }
     });
 }
+
+/// Parses `src` as an IPv6 address, as `inet_pton` parses one, reading it as a
+/// C string, up to its first 0, with Rust's parser standing in for the C
+/// library's.
+pub(crate) fn inet_pton_ipv6(src: &[u8]) -> Option<Ipv6Addr> {
+    let end = src.iter().position(|&c| c == 0).unwrap_or(src.len());
+    let src = std::str::from_utf8(src.get(..end)?).ok()?;
+    src.parse().ok()
+}
+
+/// A signed integer type, with the unsigned type of its width, which
+/// `std::make_unsigned` gives it, and the limits `std::numeric_limits` gives.
+pub(crate) trait Signed: Copy + fmt::Display {
+    type Unsigned: Unsigned;
+
+    const MIN: Self;
+
+    /// The greatest value, in the unsigned type.
+    const MAX_UNSIGNED: Self::Unsigned;
+
+    /// Converts a value no greater than the greatest one, as `static_cast`
+    /// does.
+    fn from_unsigned(value: Self::Unsigned) -> Self;
+
+    fn wrapping_neg(self) -> Self;
+}
+
+/// An unsigned integer type, whose arithmetic wraps in C++.
+pub(crate) trait Unsigned: Copy + PartialOrd + From<u8> + Not<Output = Self> {
+    fn wrapping_add(self, rhs: Self) -> Self;
+
+    fn wrapping_mul(self, rhs: Self) -> Self;
+}
+
+macro_rules! integer_types {
+    ($($signed:ty: $unsigned:ty),*) => {$(
+        impl Signed for $signed {
+            type Unsigned = $unsigned;
+
+            const MIN: Self = <$signed>::MIN;
+
+            const MAX_UNSIGNED: $unsigned = <$signed>::MAX.unsigned_abs();
+
+            fn from_unsigned(value: $unsigned) -> Self {
+                Self::from_ne_bytes(value.to_ne_bytes())
+            }
+
+            fn wrapping_neg(self) -> Self {
+                <$signed>::wrapping_neg(self)
+            }
+        }
+
+        impl Unsigned for $unsigned {
+            fn wrapping_add(self, rhs: Self) -> Self {
+                <$unsigned>::wrapping_add(self, rhs)
+            }
+
+            fn wrapping_mul(self, rhs: Self) -> Self {
+                <$unsigned>::wrapping_mul(self, rhs)
+            }
+        }
+    )*};
+}
+
+integer_types!(i32: u32, i64: u64);
 
 #[cfg(test)]
 mod tests {
@@ -47,5 +115,35 @@ mod tests {
         let mut v = [(1, 'a'), (0, 'b'), (1, 'c'), (0, 'd')];
         sort(&mut v, |a, b| a.0 < b.0);
         assert_eq!(v, [(0, 'b'), (0, 'd'), (1, 'a'), (1, 'c')]);
+    }
+
+    #[test]
+    fn inet_pton_ipv6_parses_up_to_the_first_zero() {
+        let cases: &[(&str, &[u8], Option<Ipv6Addr>)] = &[
+            ("the loopback address", b"::1", Some(Ipv6Addr::LOCALHOST)),
+            (
+                "the unspecified address",
+                b"::",
+                Some(Ipv6Addr::UNSPECIFIED),
+            ),
+            (
+                "an address that ends in IPv4",
+                b"64:ff9b::255.255.255.255",
+                Some(Ipv6Addr::new(0x64, 0xff9b, 0, 0, 0, 0, 0xffff, 0xffff)),
+            ),
+            (
+                "a zero after an address",
+                b"::1\0junk",
+                Some(Ipv6Addr::LOCALHOST),
+            ),
+            ("a zero first", b"\0::1", None),
+            ("an empty string", b"", None),
+            ("brackets", b"[::1]", None),
+            ("an IPv4 address", b"127.0.0.1", None),
+            ("a byte past ASCII", b"::1\xff", None),
+        ];
+        for (case, src, expected) in cases {
+            assert_eq!(inet_pton_ipv6(src), *expected, "{case}");
+        }
     }
 }
