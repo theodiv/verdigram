@@ -1,0 +1,92 @@
+// Ported from td/generate/scheme/td_api.tl of TDLib at the commit in
+// crate::pins::TDLIB_COMMIT.
+//
+// Copyright Aliaksei Levin (levlam@telegram.org), Arseny Smirnov
+// (arseny30@gmail.com) 2014-2026. Distributed under the Boost Software License,
+// Version 1.0; see LICENSE-BOOST.
+
+// Ported from td/generate/scheme/td_api.tl, textEntity.
+pub(crate) struct TextEntity {
+    pub(crate) offset: i32,
+    pub(crate) length: i32,
+    pub(crate) r#type: Option<TextEntityType>,
+}
+
+// Ported from td/generate/scheme/td_api.tl, formattedText.
+pub(crate) struct FormattedText {
+    pub(crate) text: Vec<u8>,
+    pub(crate) entities: Vec<Option<TextEntity>>,
+}
+
+// Ported from td/generate/scheme/td_api.tl, DateTimePartPrecision.
+#[expect(
+    clippy::enum_variant_names,
+    reason = "each variant keeps the name of its TL constructor"
+)]
+pub(crate) enum DateTimePartPrecision {
+    DateTimePartPrecisionNone,
+    DateTimePartPrecisionShort,
+    DateTimePartPrecisionLong,
+}
+
+// Ported from td/generate/scheme/td_api.tl, DateTimeFormattingType.
+pub(crate) enum DateTimeFormattingType {
+    DateTimeFormattingTypeRelative,
+    DateTimeFormattingTypeAbsolute {
+        time_precision: Option<DateTimePartPrecision>,
+        date_precision: Option<DateTimePartPrecision>,
+        show_day_of_week: bool,
+    },
+}
+
+// Ported from td/generate/scheme/td_api.tl, TextEntityType.
+#[expect(
+    clippy::enum_variant_names,
+    reason = "each variant keeps the name of its TL constructor"
+)]
+pub(crate) enum TextEntityType {
+    TextEntityTypeMention,
+    TextEntityTypeHashtag,
+    TextEntityTypeCashtag,
+    TextEntityTypeBotCommand,
+    TextEntityTypeUrl,
+    TextEntityTypeEmailAddress,
+    TextEntityTypePhoneNumber,
+    TextEntityTypeBankCardNumber,
+    TextEntityTypeTonAddress,
+    TextEntityTypeBold,
+    TextEntityTypeItalic,
+    TextEntityTypeUnderline,
+    TextEntityTypeStrikethrough,
+    TextEntityTypeSpoiler,
+    TextEntityTypeCode,
+    TextEntityTypePre,
+    TextEntityTypePreCode {
+        language: Vec<u8>,
+    },
+    TextEntityTypeBlockQuote,
+    TextEntityTypeExpandableBlockQuote,
+    TextEntityTypeTextUrl {
+        url: Vec<u8>,
+    },
+    TextEntityTypeMentionName {
+        user_id: i64,
+    },
+    TextEntityTypeCustomEmoji {
+        custom_emoji_id: i64,
+    },
+    TextEntityTypeMediaTimestamp {
+        media_timestamp: i32,
+    },
+    TextEntityTypeDateTime {
+        unix_time: i32,
+        formatting_type: Option<DateTimeFormattingType>,
+    },
+}
+
+// Ported from td/generate/scheme/td_api.tl, InputMessageContent, with
+// inputMessageText alone, without the link preview options, which a check
+// takes at their default, none, and clear_draft, which no verdict reads.
+pub(crate) enum InputMessageContent {
+    InputMessageText { text: Option<FormattedText> },
+}

@@ -2,7 +2,6 @@ use super::*;
 
 use crate::upstream::pinned_source;
 
-/// Returns the bytes that the `case` labels of a stretch of C++ name.
 fn case_labels(code: &str) -> Vec<u8> {
     code.split("case ")
         .skip(1)

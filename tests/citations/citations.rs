@@ -1,6 +1,3 @@
-//! Citations of upstream source in the project's comments, and the
-//! declarations they name in the pinned checkout.
-
 use std::collections::HashMap;
 use std::error;
 use std::fmt;

@@ -1,5 +1,3 @@
-//! Errors written out with their causes, for a failing test's message.
-
 use std::error;
 
 /// Writes `err` followed by each of its causes.

@@ -13,7 +13,7 @@ pub(crate) struct UserId {
 
 impl UserId {
     // Ported from td/telegram/UserId.h, UserId::MAX_USER_ID.
-    const MAX_USER_ID: i64 = (1 << 40) - 1;
+    pub(crate) const MAX_USER_ID: i64 = (1 << 40) - 1;
 
     // Ported from td/telegram/UserId.h, UserId::UserId(int64 user_id).
     pub(crate) fn new(user_id: i64) -> Self {
@@ -23,5 +23,10 @@ impl UserId {
     // Ported from td/telegram/UserId.h, UserId::is_valid().
     pub(crate) fn is_valid(&self) -> bool {
         0 < self.id && self.id <= Self::MAX_USER_ID
+    }
+
+    // Ported from td/telegram/UserId.h, UserId::get().
+    pub(crate) fn get(&self) -> i64 {
+        self.id
     }
 }

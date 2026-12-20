@@ -1,5 +1,6 @@
 use super::*;
 
+use crate::tdlib::option_manager::OptionManager;
 use crate::upstream::pinned_source;
 
 fn entity(r#type: Type, offset: i32, length: i32) -> MessageEntity {
@@ -396,4 +397,337 @@ fn merge_new_entities_adds_each_new_entity_that_fits_among_the_entities() {
         merge_new_entities(&mut merged, new_entities);
         assert_eq!(merged, expected, "{case}");
     }
+}
+
+fn text_entity(r#type: TextEntityType) -> Option<td_api::TextEntity> {
+    Some(td_api::TextEntity {
+        offset: 0,
+        length: 1,
+        r#type: Some(r#type),
+    })
+}
+
+fn user_manager() -> UserManager {
+    UserManager {
+        my_id: UserId::new(42),
+    }
+}
+
+#[test]
+fn get_message_entities_converts_each_type_a_bot_sets() {
+    let cases = vec![
+        (
+            "bold",
+            TextEntityType::TextEntityTypeBold,
+            entity(Type::Bold, 0, 1),
+        ),
+        (
+            "italic",
+            TextEntityType::TextEntityTypeItalic,
+            entity(Type::Italic, 0, 1),
+        ),
+        (
+            "underline",
+            TextEntityType::TextEntityTypeUnderline,
+            entity(Type::Underline, 0, 1),
+        ),
+        (
+            "strikethrough",
+            TextEntityType::TextEntityTypeStrikethrough,
+            entity(Type::Strikethrough, 0, 1),
+        ),
+        (
+            "a spoiler",
+            TextEntityType::TextEntityTypeSpoiler,
+            entity(Type::Spoiler, 0, 1),
+        ),
+        (
+            "a block quote",
+            TextEntityType::TextEntityTypeBlockQuote,
+            entity(Type::BlockQuote, 0, 1),
+        ),
+        (
+            "an expandable block quote",
+            TextEntityType::TextEntityTypeExpandableBlockQuote,
+            entity(Type::ExpandableBlockQuote, 0, 1),
+        ),
+        (
+            "code",
+            TextEntityType::TextEntityTypeCode,
+            entity(Type::Code, 0, 1),
+        ),
+        (
+            "pre",
+            TextEntityType::TextEntityTypePre,
+            entity(Type::Pre, 0, 1),
+        ),
+        (
+            "pre with a language",
+            TextEntityType::TextEntityTypePreCode {
+                language: b"rust".to_vec(),
+            },
+            MessageEntity::new(Type::PreCode, 0, 1, b"rust".to_vec()),
+        ),
+        (
+            "a text URL, checked",
+            TextEntityType::TextEntityTypeTextUrl {
+                url: b"https://example.com".to_vec(),
+            },
+            MessageEntity::new(Type::TextUrl, 0, 1, b"https://example.com/".to_vec()),
+        ),
+        (
+            "a link to a user",
+            TextEntityType::TextEntityTypeTextUrl {
+                url: b"tg://user?id=7".to_vec(),
+            },
+            MessageEntity::with_user_id(0, 1, UserId::new(7)),
+        ),
+        (
+            "a link to an invalid user, which stays a link",
+            TextEntityType::TextEntityTypeTextUrl {
+                url: b"tg://user?id=0".to_vec(),
+            },
+            MessageEntity::new(Type::TextUrl, 0, 1, b"tg://user?id=0".to_vec()),
+        ),
+        (
+            "a mention by ID",
+            TextEntityType::TextEntityTypeMentionName { user_id: 7 },
+            MessageEntity::with_user_id(0, 1, UserId::new(7)),
+        ),
+        (
+            "a custom emoji",
+            TextEntityType::TextEntityTypeCustomEmoji { custom_emoji_id: 5 },
+            MessageEntity::with_custom_emoji_id(Type::CustomEmoji, 0, 1, CustomEmojiId::new(5)),
+        ),
+    ];
+    for (case, r#type, expected) in cases {
+        let entities =
+            get_message_entities(Some(&user_manager()), vec![text_entity(r#type)], false)
+                .expect(case);
+        assert_eq!(entities, [expected], "{case}");
+    }
+}
+
+#[test]
+fn get_message_entities_drops_each_type_a_bot_cannot_set_unless_all_are_allowed() {
+    let cases = || {
+        vec![
+            (
+                "a mention",
+                TextEntityType::TextEntityTypeMention,
+                entity(Type::Mention, 0, 1),
+            ),
+            (
+                "a hashtag",
+                TextEntityType::TextEntityTypeHashtag,
+                entity(Type::Hashtag, 0, 1),
+            ),
+            (
+                "a cashtag",
+                TextEntityType::TextEntityTypeCashtag,
+                entity(Type::Cashtag, 0, 1),
+            ),
+            (
+                "a bot command",
+                TextEntityType::TextEntityTypeBotCommand,
+                entity(Type::BotCommand, 0, 1),
+            ),
+            (
+                "a URL",
+                TextEntityType::TextEntityTypeUrl,
+                entity(Type::Url, 0, 1),
+            ),
+            (
+                "an email address",
+                TextEntityType::TextEntityTypeEmailAddress,
+                entity(Type::EmailAddress, 0, 1),
+            ),
+            (
+                "a phone number",
+                TextEntityType::TextEntityTypePhoneNumber,
+                entity(Type::PhoneNumber, 0, 1),
+            ),
+            (
+                "a bank card number",
+                TextEntityType::TextEntityTypeBankCardNumber,
+                entity(Type::BankCardNumber, 0, 1),
+            ),
+            (
+                "a TON address",
+                TextEntityType::TextEntityTypeTonAddress,
+                entity(Type::TonAddress, 0, 1),
+            ),
+            (
+                "a media timestamp",
+                TextEntityType::TextEntityTypeMediaTimestamp { media_timestamp: 5 },
+                MessageEntity::with_media_timestamp(Type::MediaTimestamp, 0, 1, 5),
+            ),
+        ]
+    };
+    for (case, r#type, _) in cases() {
+        let entities = get_message_entities(None, vec![text_entity(r#type)], false).expect(case);
+        assert!(entities.is_empty(), "{case}");
+    }
+    for (case, r#type, expected) in cases() {
+        let entities = get_message_entities(None, vec![text_entity(r#type)], true).expect(case);
+        assert_eq!(entities, [expected], "{case}");
+    }
+}
+
+#[test]
+fn get_message_entities_skips_a_missing_entity_or_type() {
+    let input_entities = vec![
+        None,
+        Some(td_api::TextEntity {
+            offset: 0,
+            length: 1,
+            r#type: None,
+        }),
+        text_entity(TextEntityType::TextEntityTypeBold),
+    ];
+    let entities = get_message_entities(None, input_entities, false).expect("entities");
+    assert_eq!(entities, [entity(Type::Bold, 0, 1)]);
+}
+
+#[test]
+fn get_message_entities_checks_no_user_without_a_user_manager() {
+    let r#type = TextEntityType::TextEntityTypeMentionName { user_id: 0 };
+    let entities = get_message_entities(None, vec![text_entity(r#type)], false).expect("a mention");
+    assert_eq!(
+        entities,
+        [MessageEntity::with_user_id(0, 1, UserId::new(0))]
+    );
+}
+
+#[test]
+fn get_message_entities_reads_the_flags_of_a_dates_formatting() {
+    let absolute = |time_precision, date_precision, show_day_of_week| {
+        Some(
+            td_api::DateTimeFormattingType::DateTimeFormattingTypeAbsolute {
+                time_precision,
+                date_precision,
+                show_day_of_week,
+            },
+        )
+    };
+    let none = || Some(td_api::DateTimePartPrecision::DateTimePartPrecisionNone);
+    let short = || Some(td_api::DateTimePartPrecision::DateTimePartPrecisionShort);
+    let long = || Some(td_api::DateTimePartPrecision::DateTimePartPrecisionLong);
+    let cases = vec![
+        ("no formatting", None, 0),
+        (
+            "relative",
+            Some(td_api::DateTimeFormattingType::DateTimeFormattingTypeRelative),
+            1,
+        ),
+        (
+            "a short time, a long date, and the day",
+            absolute(short(), long(), true),
+            2 | 16 | 32,
+        ),
+        (
+            "a long time and a short date",
+            absolute(long(), short(), false),
+            4 | 8,
+        ),
+        ("no precision", absolute(none(), none(), false), 0),
+        (
+            "missing precisions and the day",
+            absolute(None, None, true),
+            32,
+        ),
+    ];
+    for (case, formatting_type, date_flags) in cases {
+        let r#type = TextEntityType::TextEntityTypeDateTime {
+            unix_time: 1,
+            formatting_type,
+        };
+        let entities = get_message_entities(None, vec![text_entity(r#type)], false).expect(case);
+        let date = FormattedDate::new(1, date_flags);
+        let expected = MessageEntity::with_date(Type::FormattedDate, 0, 1, date);
+        assert_eq!(entities, [expected], "{case}");
+    }
+}
+
+#[test]
+fn get_message_entities_refuses_with_the_pinned_codes_message() {
+    let cases = vec![
+        (
+            "a language that is no UTF-8",
+            TextEntityType::TextEntityTypePreCode {
+                language: b"\xff".to_vec(),
+            },
+            b"MessageEntityPreCode.language must be encoded in UTF-8".as_slice(),
+        ),
+        (
+            "a URL that is no UTF-8",
+            TextEntityType::TextEntityTypeTextUrl {
+                url: b"\xff".to_vec(),
+            },
+            b"MessageEntityTextUrl.url must be encoded in UTF-8".as_slice(),
+        ),
+        (
+            "an invalid URL",
+            TextEntityType::TextEntityTypeTextUrl {
+                url: b"example".to_vec(),
+            },
+            b"Entity URL 'example' is invalid: Wrong HTTP URL".as_slice(),
+        ),
+        (
+            "an invalid user",
+            TextEntityType::TextEntityTypeMentionName { user_id: 0 },
+            b"User not found".as_slice(),
+        ),
+        (
+            "a negative media timestamp",
+            TextEntityType::TextEntityTypeMediaTimestamp {
+                media_timestamp: -1,
+            },
+            b"Invalid media timestamp specified".as_slice(),
+        ),
+        (
+            "an invalid custom emoji",
+            TextEntityType::TextEntityTypeCustomEmoji { custom_emoji_id: 0 },
+            b"Invalid custom emoji identifier specified".as_slice(),
+        ),
+        (
+            "an invalid date",
+            TextEntityType::TextEntityTypeDateTime {
+                unix_time: 0,
+                formatting_type: None,
+            },
+            b"Invalid date specified".as_slice(),
+        ),
+    ];
+    for (case, r#type, message) in cases {
+        let status = get_message_entities(Some(&user_manager()), vec![text_entity(r#type)], false)
+            .expect_err(case);
+        assert_eq!((status.code(), status.message()), (400, message), "{case}");
+    }
+}
+
+#[test]
+fn get_formatted_text_trims_unless_asked_not_to_and_counts_the_trimmed_start() {
+    let td = Td {
+        option_manager: OptionManager,
+        user_manager: user_manager(),
+    };
+    let dialog_id = DialogId::from(UserId::new(1234567890));
+    let text = || {
+        Some(td_api::FormattedText {
+            text: b"  ab  ".to_vec(),
+            entities: vec![],
+        })
+    };
+
+    let mut ltrim_count = 0;
+    let trimmed = get_formatted_text(&td, dialog_id, text(), false, false, Some(&mut ltrim_count))
+        .expect("a text");
+    assert_eq!(
+        (trimmed.text.as_slice(), ltrim_count),
+        (b"ab".as_slice(), 2)
+    );
+
+    let kept = get_formatted_text(&td, dialog_id, text(), false, true, None).expect("a text");
+    assert_eq!(kept.text, b"  ab  ");
 }
