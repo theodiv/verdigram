@@ -29,14 +29,19 @@ fn get_input_user_refuses_an_invalid_user_that_is_not_the_bot() {
     let user_manager = UserManager {
         my_id: UserId::new(42),
     };
-    for user_id in [0, -1, 1099511627776] {
+    let cases: &[(&str, i64)] = &[
+        ("zero", 0),
+        ("a negative ID", -1),
+        ("past the last user", 1099511627776),
+    ];
+    for (case, user_id) in cases {
         let status = user_manager
-            .get_input_user(UserId::new(user_id))
-            .expect_err("an invalid user");
+            .get_input_user(UserId::new(*user_id))
+            .expect_err(case);
         assert_eq!(
             (status.code(), status.message()),
             (400, b"User not found".as_slice()),
-            "{user_id}"
+            "{case}"
         );
     }
 }
