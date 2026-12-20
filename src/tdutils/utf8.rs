@@ -5,8 +5,6 @@
 // (arseny30@gmail.com) 2014-2026. Distributed under the Boost Software License,
 // Version 1.0; see LICENSE-BOOST.
 
-//! UTF-8 validity, lengths, and truncation, as tdutils computes them.
-
 use std::sync::LazyLock;
 
 // Ported from tdutils/td/utils/utf8.h, is_utf8_character_first_code_unit().
@@ -15,7 +13,7 @@ pub(crate) fn is_utf8_character_first_code_unit(c: u8) -> bool {
 }
 
 // Ported from tdutils/td/utils/utf8.h, utf8_length().
-fn utf8_length(str: &[u8]) -> usize {
+pub(crate) fn utf8_length(str: &[u8]) -> usize {
     let mut result: usize = 0;
     for &c in str {
         result = result.wrapping_add(usize::from(is_utf8_character_first_code_unit(c)));

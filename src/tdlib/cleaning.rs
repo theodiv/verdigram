@@ -5,9 +5,6 @@
 // (arseny30@gmail.com) 2014-2026. Distributed under the Boost Software License,
 // Version 1.0; see LICENSE-BOOST.
 
-//! Control characters, bidirectional marks, and empty characters in input
-//! strings, as TDLib cleans them.
-
 use std::sync::LazyLock;
 
 use crate::runtime::c_str_at;
@@ -64,7 +61,6 @@ pub(crate) fn clean_input_string(str: &mut Vec<u8>) -> bool {
             }
             b'\r' => {}
             _ => 'default: {
-                // Remove \xe2\x80[\xa8-\xae].
                 if c == 0xe2 && pos.wrapping_add(2) < str_size {
                     let mut next = c_str_at(str, pos.wrapping_add(1));
                     if next == 0x80 {

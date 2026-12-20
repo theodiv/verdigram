@@ -5,9 +5,6 @@
 // (arseny30@gmail.com) 2014-2026. Distributed under the Boost Software License,
 // Version 1.0; see LICENSE-BOOST.
 
-//! String helpers as tdutils defines them: splitting, prefixes, ASCII case and
-//! character classes, whitespace, and decimal integers.
-
 use crate::runtime::{Signed, Unsigned};
 use crate::tdutils::status::{Result, Status};
 use crate::tdutils::utf8::check_utf8;

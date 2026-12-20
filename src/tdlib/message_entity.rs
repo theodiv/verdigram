@@ -5,16 +5,18 @@
 // (arseny30@gmail.com) 2014-2026. Distributed under the Boost Software License,
 // Version 1.0; see LICENSE-BOOST.
 
-//! A text's entities, and the fixing of a text and its entities, as TDLib
-//! does it.
-
 use std::mem;
 
 use crate::runtime::{c_str_at, sort};
 use crate::tdlib::cleaning::{clean_input_string, is_empty_string, replace_offending_characters};
 use crate::tdlib::custom_emoji_id::CustomEmojiId;
+use crate::tdlib::dialog_id::DialogId;
 use crate::tdlib::formatted_date::FormattedDate;
+use crate::tdlib::link_manager::{check_link, get_link_user_id};
+use crate::tdlib::td::Td;
+use crate::tdlib::td_api::{self, TextEntityType};
 use crate::tdlib::user_id::UserId;
+use crate::tdlib::user_manager::UserManager;
 use crate::tdutils::algorithm::{combine, remove_if};
 use crate::tdutils::status::{Result, Status};
 use crate::tdutils::utf8::{check_utf8, is_utf8_character_first_code_unit, utf8_utf16_length};
@@ -78,6 +80,53 @@ impl MessageEntity {
             custom_emoji_id: CustomEmojiId::default(),
         }
     }
+
+    // Ported from td/telegram/MessageEntity.h,
+    // MessageEntity::MessageEntity(int32 offset, int32 length, UserId user_id).
+    fn with_user_id(offset: i32, length: i32, user_id: UserId) -> Self {
+        Self {
+            user_id,
+            ..Self::new(Type::MentionName, offset, length, Vec::new())
+        }
+    }
+
+    // Ported from td/telegram/MessageEntity.h,
+    // MessageEntity::MessageEntity(Type type, int32 offset, int32 length,
+    //     int32 media_timestamp).
+    fn with_media_timestamp(r#type: Type, offset: i32, length: i32, media_timestamp: i32) -> Self {
+        // Upstream asserts CHECK(type == Type::MediaTimestamp) here.
+        Self {
+            media_timestamp,
+            ..Self::new(r#type, offset, length, Vec::new())
+        }
+    }
+
+    // Ported from td/telegram/MessageEntity.h,
+    // MessageEntity::MessageEntity(Type type, int32 offset, int32 length,
+    //     CustomEmojiId custom_emoji_id).
+    fn with_custom_emoji_id(
+        r#type: Type,
+        offset: i32,
+        length: i32,
+        custom_emoji_id: CustomEmojiId,
+    ) -> Self {
+        // Upstream asserts CHECK(type == Type::CustomEmoji) here.
+        Self {
+            custom_emoji_id,
+            ..Self::new(r#type, offset, length, Vec::new())
+        }
+    }
+
+    // Ported from td/telegram/MessageEntity.h,
+    // MessageEntity::MessageEntity(Type type, int32 offset, int32 length,
+    //     FormattedDate date).
+    fn with_date(r#type: Type, offset: i32, length: i32, date: FormattedDate) -> Self {
+        // Upstream asserts CHECK(type == Type::FormattedDate) here.
+        Self {
+            date,
+            ..Self::new(r#type, offset, length, Vec::new())
+        }
+    }
 }
 
 // Ported from td/telegram/MessageEntity.h, MessageEntity::operator==().
@@ -109,6 +158,13 @@ impl MessageEntity {
         let other_priority = Self::get_type_priority(other.r#type);
         priority < other_priority
     }
+}
+
+// Ported from td/telegram/MessageEntity.h, FormattedText.
+#[derive(Debug, Default)]
+pub(crate) struct FormattedText {
+    pub(crate) text: Vec<u8>,
+    pub(crate) entities: Vec<MessageEntity>,
 }
 
 // Ported from td/telegram/MessageEntity.cpp,
@@ -251,6 +307,16 @@ fn get_pre_entities_mask() -> i32 {
         | get_entity_type_mask(Type::FormattedDate)
 }
 
+// Ported from td/telegram/MessageEntity.cpp, get_user_entities_mask().
+fn get_user_entities_mask() -> i32 {
+    get_splittable_entities_mask()
+        | get_blockquote_entities_mask()
+        | get_entity_type_mask(Type::TextUrl)
+        | get_entity_type_mask(Type::MentionName)
+        | get_entity_type_mask(Type::CustomEmoji)
+        | get_pre_entities_mask()
+}
+
 // Ported from td/telegram/MessageEntity.cpp, is_splittable_entity().
 fn is_splittable_entity(r#type: Type) -> bool {
     (get_entity_type_mask(r#type) & get_splittable_entities_mask()) != 0
@@ -269,6 +335,11 @@ fn is_continuous_entity(r#type: Type) -> bool {
 // Ported from td/telegram/MessageEntity.cpp, is_pre_entity().
 fn is_pre_entity(r#type: Type) -> bool {
     (get_entity_type_mask(r#type) & get_pre_entities_mask()) != 0
+}
+
+// Ported from td/telegram/MessageEntity.cpp, is_user_entity().
+fn is_user_entity(r#type: Type) -> bool {
+    (get_entity_type_mask(r#type) & get_user_entities_mask()) != 0
 }
 
 // Ported from td/telegram/MessageEntity.cpp, SPLITTABLE_ENTITY_TYPE_COUNT.
@@ -471,6 +542,238 @@ fn merge_entities(
     result.extend(new_it);
 
     result
+}
+
+// Ported from td/telegram/MessageEntity.cpp,
+// get_message_entities(const UserManager *user_manager,
+//     vector<tl_object_ptr<td_api::textEntity>> &&input_entities).
+fn get_message_entities(
+    user_manager: Option<&UserManager>,
+    input_entities: Vec<Option<td_api::TextEntity>>,
+    allow_all: bool,
+) -> Result<Vec<MessageEntity>> {
+    let mut entities = Vec::with_capacity(input_entities.len());
+    for input_entity in input_entities {
+        let Some(td_api::TextEntity {
+            offset,
+            length,
+            r#type: Some(r#type),
+        }) = input_entity
+        else {
+            continue;
+        };
+
+        match r#type {
+            TextEntityType::TextEntityTypeMention => {
+                entities.push(MessageEntity::new(
+                    Type::Mention,
+                    offset,
+                    length,
+                    Vec::new(),
+                ));
+            }
+            TextEntityType::TextEntityTypeHashtag => {
+                entities.push(MessageEntity::new(
+                    Type::Hashtag,
+                    offset,
+                    length,
+                    Vec::new(),
+                ));
+            }
+            TextEntityType::TextEntityTypeBotCommand => {
+                entities.push(MessageEntity::new(
+                    Type::BotCommand,
+                    offset,
+                    length,
+                    Vec::new(),
+                ));
+            }
+            TextEntityType::TextEntityTypeUrl => {
+                entities.push(MessageEntity::new(Type::Url, offset, length, Vec::new()));
+            }
+            TextEntityType::TextEntityTypeEmailAddress => {
+                entities.push(MessageEntity::new(
+                    Type::EmailAddress,
+                    offset,
+                    length,
+                    Vec::new(),
+                ));
+            }
+            TextEntityType::TextEntityTypeCashtag => {
+                entities.push(MessageEntity::new(
+                    Type::Cashtag,
+                    offset,
+                    length,
+                    Vec::new(),
+                ));
+            }
+            TextEntityType::TextEntityTypePhoneNumber => {
+                entities.push(MessageEntity::new(
+                    Type::PhoneNumber,
+                    offset,
+                    length,
+                    Vec::new(),
+                ));
+            }
+            TextEntityType::TextEntityTypeBankCardNumber => {
+                entities.push(MessageEntity::new(
+                    Type::BankCardNumber,
+                    offset,
+                    length,
+                    Vec::new(),
+                ));
+            }
+            TextEntityType::TextEntityTypeBold => {
+                entities.push(MessageEntity::new(Type::Bold, offset, length, Vec::new()));
+            }
+            TextEntityType::TextEntityTypeItalic => {
+                entities.push(MessageEntity::new(Type::Italic, offset, length, Vec::new()));
+            }
+            TextEntityType::TextEntityTypeUnderline => {
+                entities.push(MessageEntity::new(
+                    Type::Underline,
+                    offset,
+                    length,
+                    Vec::new(),
+                ));
+            }
+            TextEntityType::TextEntityTypeStrikethrough => {
+                entities.push(MessageEntity::new(
+                    Type::Strikethrough,
+                    offset,
+                    length,
+                    Vec::new(),
+                ));
+            }
+            TextEntityType::TextEntityTypeBlockQuote => {
+                entities.push(MessageEntity::new(
+                    Type::BlockQuote,
+                    offset,
+                    length,
+                    Vec::new(),
+                ));
+            }
+            TextEntityType::TextEntityTypeCode => {
+                entities.push(MessageEntity::new(Type::Code, offset, length, Vec::new()));
+            }
+            TextEntityType::TextEntityTypePre => {
+                entities.push(MessageEntity::new(Type::Pre, offset, length, Vec::new()));
+            }
+            TextEntityType::TextEntityTypePreCode { mut language } => {
+                if !clean_input_string(&mut language) {
+                    return Err(Status::error(
+                        400,
+                        "MessageEntityPreCode.language must be encoded in UTF-8",
+                    ));
+                }
+                entities.push(MessageEntity::new(Type::PreCode, offset, length, language));
+            }
+            TextEntityType::TextEntityTypeTextUrl { mut url } => {
+                if !clean_input_string(&mut url) {
+                    return Err(Status::error(
+                        400,
+                        "MessageEntityTextUrl.url must be encoded in UTF-8",
+                    ));
+                }
+                let user_id = get_link_user_id(&url);
+                if user_id.is_valid() {
+                    if let Some(user_manager) = user_manager {
+                        user_manager.get_input_user(user_id)?;
+                    }
+                    entities.push(MessageEntity::with_user_id(offset, length, user_id));
+                } else {
+                    let url = match check_link(&url, false, false) {
+                        Ok(url) => url,
+                        Err(error) => {
+                            return Err(Status::error(
+                                400,
+                                [b"Entity ".as_slice(), error.message()].concat(),
+                            ));
+                        }
+                    };
+                    entities.push(MessageEntity::new(Type::TextUrl, offset, length, url));
+                }
+            }
+            TextEntityType::TextEntityTypeMentionName { user_id } => {
+                let user_id = UserId::new(user_id);
+                if let Some(user_manager) = user_manager {
+                    user_manager.get_input_user(user_id)?;
+                }
+                entities.push(MessageEntity::with_user_id(offset, length, user_id));
+            }
+            TextEntityType::TextEntityTypeMediaTimestamp { media_timestamp } => {
+                if media_timestamp < 0 {
+                    return Err(Status::error(400, "Invalid media timestamp specified"));
+                }
+                entities.push(MessageEntity::with_media_timestamp(
+                    Type::MediaTimestamp,
+                    offset,
+                    length,
+                    media_timestamp,
+                ));
+            }
+            TextEntityType::TextEntityTypeSpoiler => {
+                entities.push(MessageEntity::new(
+                    Type::Spoiler,
+                    offset,
+                    length,
+                    Vec::new(),
+                ));
+            }
+            TextEntityType::TextEntityTypeCustomEmoji { custom_emoji_id } => {
+                let custom_emoji_id = CustomEmojiId::new(custom_emoji_id);
+                if !custom_emoji_id.is_valid() {
+                    return Err(Status::error(
+                        400,
+                        "Invalid custom emoji identifier specified",
+                    ));
+                }
+                entities.push(MessageEntity::with_custom_emoji_id(
+                    Type::CustomEmoji,
+                    offset,
+                    length,
+                    custom_emoji_id,
+                ));
+            }
+            TextEntityType::TextEntityTypeExpandableBlockQuote => {
+                entities.push(MessageEntity::new(
+                    Type::ExpandableBlockQuote,
+                    offset,
+                    length,
+                    Vec::new(),
+                ));
+            }
+            TextEntityType::TextEntityTypeDateTime {
+                unix_time,
+                formatting_type,
+            } => {
+                let date = FormattedDate::get_formatted_date(unix_time, formatting_type.as_ref())?;
+                entities.push(MessageEntity::with_date(
+                    Type::FormattedDate,
+                    offset,
+                    length,
+                    date,
+                ));
+            }
+            TextEntityType::TextEntityTypeTonAddress => {
+                entities.push(MessageEntity::new(
+                    Type::TonAddress,
+                    offset,
+                    length,
+                    Vec::new(),
+                ));
+            }
+        }
+        // Upstream asserts CHECK(!entities.empty()) here.
+        if !allow_all
+            && entities
+                .last()
+                .is_some_and(|entity| !is_user_entity(entity.r#type))
+        {
+            entities.pop();
+        }
+    }
+    Ok(entities)
 }
 
 // Ported from td/telegram/MessageEntity.cpp,
@@ -974,8 +1277,8 @@ pub(crate) fn fix_formatted_text(
         return Err(Status::error(400, "Text must be non-empty"));
     }
 
-    // The removed characters can leave the order by type wrong, and splittable
-    // entities that need concatenating, so the entities are fixed again.
+    // The removed characters can leave splittable entities that need
+    // concatenating, so the entities are fixed again.
     fix_entities(entities);
 
     if let Some(count) = ltrim_count.as_deref_mut() {
@@ -1022,8 +1325,6 @@ pub(crate) fn fix_formatted_text(
             first_non_whitespaces_pos = first_non_whitespaces_pos.wrapping_add(1);
         }
         if first_non_whitespaces_pos > 0 {
-            // Upstream's narrow_cast aborts on a count past i32::MAX, which no
-            // text under the server's caps reaches.
             let offset = i32::try_from(first_non_whitespaces_pos).unwrap_or(i32::MAX);
             if let Some(count) = ltrim_count {
                 *count = offset;
@@ -1076,6 +1377,65 @@ pub(crate) fn fix_formatted_text(
     }
 
     Ok(())
+}
+
+// Ported from td/telegram/MessageEntity.cpp,
+// get_formatted_text(const Td *td, DialogId dialog_id,
+//     td_api::object_ptr<td_api::formattedText> &&text), for a bot.
+pub(crate) fn get_formatted_text(
+    td: &Td,
+    dialog_id: DialogId,
+    text: Option<td_api::FormattedText>,
+    allow_empty: bool,
+    skip_trim: bool,
+    ltrim_count: Option<&mut i32>,
+) -> Result<FormattedText> {
+    let Some(mut text) = text else {
+        if allow_empty {
+            return Ok(FormattedText::default());
+        }
+
+        return Err(Status::error(400, "Text must be non-empty"));
+    };
+
+    let mut entities =
+        get_message_entities(Some(&td.user_manager), mem::take(&mut text.entities), false)?;
+    let need_skip_bot_commands = need_always_skip_bot_commands(dialog_id);
+    let parse_markdown = td
+        .option_manager
+        .get_option_boolean("always_parse_markdown", false);
+    let skip_new_entities = td.option_manager.get_option_integer("session_count", 0) > 1;
+    // For a bot, upstream allows an empty string where it allows an empty
+    // text, and skips media timestamps whatever its caller asks.
+    fix_formatted_text(
+        &mut text.text,
+        &mut entities,
+        allow_empty,
+        allow_empty,
+        skip_new_entities || parse_markdown,
+        skip_new_entities || need_skip_bot_commands,
+        true,
+        skip_trim,
+        ltrim_count,
+    )?;
+
+    // Where always_parse_markdown is set, upstream parses the text again
+    // through parse_markdown_v3() here; the server never sets it.
+    //
+    // Upstream's remove_unallowed_entities() removes nothing for a bot, which
+    // has no secret chats and may use any custom emoji
+    // (td/telegram/DialogManager.cpp,
+    //     DialogManager::can_use_premium_custom_emoji_in_dialog()).
+    Ok(FormattedText {
+        text: text.text,
+        entities,
+    })
+}
+
+// Ported from td/telegram/MessageEntity.cpp, need_always_skip_bot_commands(),
+// for a bot.
+fn need_always_skip_bot_commands(dialog_id: DialogId) -> bool {
+    !dialog_id.is_valid()
 }
 
 #[cfg(test)]

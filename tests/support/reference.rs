@@ -1,5 +1,3 @@
-//! Builds the reference from the pinned checkout and runs it on requests.
-
 use std::env;
 use std::error;
 use std::ffi::OsString;
@@ -193,7 +191,6 @@ impl Reference {
     }
 }
 
-/// A failure to build or run the reference.
 #[derive(Debug)]
 pub(crate) enum Error {
     /// The driver gave more answers than it took requests.

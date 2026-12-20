@@ -283,8 +283,7 @@ td::string check(std::size_t request, td::ConcurrentScheduler &scheduler,
     return refused(answered);
   }
 
-  // TDLib's functions read G(), the Global of the actor whose event runs
-  // them.
+  // TDLib's functions read G(), the Global of the actor whose event runs them.
   td::string line;
   bool done = false;
   {

@@ -5,9 +5,6 @@
 // (arseny30@gmail.com) 2014-2026. Distributed under the Boost Software License,
 // Version 1.0; see LICENSE-BOOST.
 
-//! Removing and combining a vector's elements, in the order tdutils leaves
-//! them.
-
 use std::mem;
 
 // Ported from tdutils/td/utils/algorithm.h, remove_if(), through Vec::retain,
