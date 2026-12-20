@@ -5,7 +5,6 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 
-/// The name the binary's version line and diagnostics open with.
 const PROGRAM: &str = "verdigram";
 
 fn run(args: &[&str]) -> Output {
@@ -18,7 +17,6 @@ fn run(args: &[&str]) -> Output {
     command.output().expect("the binary runs")
 }
 
-/// Returns the help block under Usage in the reference.
 fn reference_help() -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/cli.md");
     let text = fs::read_to_string(path).expect("the reference reads");

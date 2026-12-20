@@ -315,8 +315,6 @@ fn remove_empty_entities_drops_each_entity_without_what_its_type_needs() {
 
 #[test]
 fn fix_formatted_text_refuses_malformed_input_with_upstreams_message() {
-    // Each case holds its name, its text and entities, whether it allows an
-    // empty text, and the message it is refused with.
     type Case = (
         &'static str,
         &'static [u8],
@@ -516,8 +514,6 @@ fn fix_formatted_text_keeps_an_empty_text_with_its_entities_where_empty_strings_
 
 #[test]
 fn merge_new_entities_adds_each_new_entity_that_fits_among_the_entities() {
-    // Each case holds its name, its entities, its new entities, and the merged
-    // entities.
     type Case = (
         &'static str,
         Vec<MessageEntity>,
@@ -1467,8 +1463,7 @@ fn get_input_message_entities_sends_100_entities_at_most_besides_custom_emoji() 
     let custom_emoji = |index| {
         MessageEntity::with_custom_emoji_id(Type::CustomEmoji, 2 * index, 1, CustomEmojiId::new(5))
     };
-    // Each case holds its name, its entities, and how many of them are sent
-    // as code, as bold, and as custom emoji.
+    // Each case counts the entities sent as code, as bold, and as custom emoji.
     let cases: Vec<(&str, Vec<MessageEntity>, [usize; 3])> = vec![
         (
             "101 code entities",

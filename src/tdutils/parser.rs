@@ -12,7 +12,7 @@ use crate::tdutils::status::Result;
 // Ported from tdutils/td/utils/Parser.h, ParserImpl, as ConstParser
 // instantiates it.
 pub(crate) struct ConstParser<'a> {
-    data: &'a [u8], // from ptr_ to end_
+    data: &'a [u8],
     status: Result<()>,
 }
 
@@ -59,7 +59,6 @@ impl<'a> ConstParser<'a> {
 
     // Ported from tdutils/td/utils/Parser.h, ParserImpl::advance().
     fn advance(&mut self, diff: usize) {
-        // Upstream asserts CHECK(ptr_ <= end_) after the step.
         self.data = self.data.get(diff..).unwrap_or_default();
     }
 }

@@ -14,7 +14,6 @@ use support::errors::report;
 use support::pins::{BOT_API_COMMIT, BOT_API_VERSION, TDLIB_COMMIT, TDLIB_VERSION};
 use support::reference;
 
-/// The extensions of the files whose comments may cite upstream source.
 const SOURCES: [&str; 4] = ["rs", "cpp", "h", "hpp"];
 
 #[test]
@@ -65,8 +64,6 @@ fn each_citation_names_a_declaration_of_its_pinned_file() {
     );
 }
 
-/// Lists the files of `src/` and `tests/` whose comments may cite upstream
-/// source, leaving out the test data.
 fn sources(package: &Path) -> io::Result<Vec<PathBuf>> {
     let data = package.join("tests/data");
     let mut files = Vec::new();

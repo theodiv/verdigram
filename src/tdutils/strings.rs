@@ -96,8 +96,7 @@ pub(crate) fn is_hex_digit(c: u8) -> bool {
     (b'a'..=b'f').contains(&c)
 }
 
-// Ported from tdutils/td/utils/misc.h, trim(), without the early return that
-// spares copying a string with nothing to trim.
+// Ported from tdutils/td/utils/misc.h, trim(), without its early return.
 pub(crate) fn trim(str: &[u8]) -> &[u8] {
     let mut trimmed = str;
     while let [first, rest @ ..] = trimmed {

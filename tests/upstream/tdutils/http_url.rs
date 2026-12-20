@@ -201,7 +201,6 @@ fn http_url_parse_url() {
             continue;
         }
         if is_alnum(c) || c >= 128 || b".-_!$,~*'();&+=".contains(&c) {
-            // An allowed character.
             test_parse_url(
                 &[c, b'a', b'@', b'b', c],
                 &[c, b'a'],
@@ -211,7 +210,6 @@ fn http_url_parse_url() {
                 80,
             );
         } else if c == b':' {
-            // A character allowed in the userinfo.
             test_parse_url(
                 &[c, b'a', b'@', b'b', c, b'1'],
                 &[c, b'a'],
@@ -226,17 +224,14 @@ fn http_url_parse_url() {
             );
             test_parse_url(&[c, b'a', b'@', b'b'], &[c, b'a'], b"b", false, 0, 80);
         } else if c == b'#' || c == b'?' || c == b'/' {
-            // A special disallowed character.
             test_parse_url_fails(&[c, b'a', b'@', b'b', c], "URL host is empty");
         } else if c == b'@' {
-            // A special disallowed character.
             test_parse_url_fails(&[c, b'a', b'@', b'b', c], "URL host is empty");
             test_parse_url_fails(
                 &[c, b'a', b'@', b'b', c, b'1'],
                 "Disallowed character in URL userinfo",
             );
         } else {
-            // A generic disallowed character.
             test_parse_url_fails(
                 &[c, b'a', b'@', b'b', c],
                 "Disallowed character in URL host",

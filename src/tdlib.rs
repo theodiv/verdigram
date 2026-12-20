@@ -1,5 +1,3 @@
-//! TDLib's client code, as far as the pinned code's paths reach it.
-
 pub(crate) mod channel_id;
 pub(crate) mod chat_id;
 pub(crate) mod cleaning;

@@ -1,5 +1,3 @@
-//! TDLib's general utilities, as far as the pinned code's paths reach them.
-
 pub(crate) mod algorithm;
 pub(crate) mod http_url;
 pub(crate) mod ip_address;

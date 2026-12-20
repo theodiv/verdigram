@@ -146,8 +146,6 @@ fn utf8_utf16_truncate_keeps_the_text_up_to_its_first_length_code_units() {
 
 #[test]
 fn utf8_utf16_substr_takes_length_code_units_from_offset() {
-    // Each case holds its name, its text, the offset, the length, and the
-    // substring.
     type Case = (&'static str, &'static [u8], usize, usize, &'static [u8]);
 
     let cases: &[Case] = &[

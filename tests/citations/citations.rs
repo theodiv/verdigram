@@ -15,10 +15,8 @@ const PROJECTS: [(&str, &str, &str); 2] = [
     ("TDLib", "td", "TDLIB_COMMIT"),
 ];
 
-/// The extensions of the upstream files a citation can name.
 const EXTENSIONS: [&str; 6] = [".cpp", ".cc", ".c", ".h", ".hpp", ".tl"];
 
-/// Keywords and built-in types, which a declaration never takes as its name.
 const KEYWORDS: [&str; 34] = [
     "alignas",
     "alignof",
@@ -60,7 +58,6 @@ const KEYWORDS: [&str; 34] = [
 pub(crate) struct Citation {
     /// The line of the comment the citation starts on, counted from 1.
     pub(crate) line: usize,
-    /// The upstream file's path, as the citation writes it.
     pub(crate) path: String,
     pub(crate) cited: Cited,
 }
@@ -79,8 +76,6 @@ impl fmt::Display for Citation {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Cited {
-    /// The file itself, which a ported module's header names with its
-    /// project and the constant that pins it.
     File {
         project: String,
         constant: String,
@@ -91,7 +86,6 @@ pub(crate) enum Cited {
     Unreadable(String),
 }
 
-/// A name as a citation writes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Name {
     /// Its components, outermost first: `Client::JsonMessage::store` has
@@ -117,33 +111,19 @@ impl fmt::Display for Name {
     }
 }
 
-/// Joins tokens as C++ writes them.
 fn written(tokens: &[String]) -> String {
     tokens.join(" ").replace(" :: ", "::").replace(" ,", ",")
 }
 
-/// Why a citation names nothing of its pinned file, or why its file cannot
-/// be read; none stops the other citations' checks.
 #[derive(Debug)]
 pub(crate) enum Error {
-    /// The cited file exists but cannot be read.
     Io { path: PathBuf, source: io::Error },
-    /// The checkout holds no file at the citation's path, or the path leaves
-    /// its project's folder.
     NoFile,
-    /// The file declares the name, but no overload whose parameters begin as
-    /// the citation's do.
     NoOverload,
-    /// The file declares nothing by the name.
     NoName,
-    /// A module's header names a project the checkout does not hold.
     NoProject,
-    /// The function the citation names holds no use of the name.
     NotInFunction,
-    /// The citation names its file but nothing that reads as a name, or
-    /// leaves its parenthesis open.
     Unreadable,
-    /// A module's header names a constant other than its project's pin.
     WrongPin,
 }
 
@@ -199,8 +179,6 @@ pub(crate) fn find(source: &str) -> Vec<Citation> {
     citations
 }
 
-/// Returns where a line's comment starts, outside string and character
-/// literals.
 fn comment_start(line: &str) -> Option<usize> {
     let bytes = line.as_bytes();
     let mut at = 0;
@@ -227,16 +205,12 @@ fn character_end(bytes: &[u8], at: usize) -> usize {
     at + 1
 }
 
-/// The pinned checkout, read as citations name its files: each file once,
-/// when a citation first names it.
 pub(crate) struct Upstream {
     checkout: PathBuf,
     files: HashMap<PathBuf, Declarations>,
 }
 
 impl Upstream {
-    /// Returns a reader of `checkout`, a checkout of telegram-bot-api with
-    /// TDLib at its `td`.
     pub(crate) fn new(checkout: &Path) -> Self {
         Self {
             checkout: checkout.to_owned(),
@@ -244,7 +218,6 @@ impl Upstream {
         }
     }
 
-    /// Checks that the file a citation names holds what it names.
     pub(crate) fn resolve(&mut self, citation: &Citation) -> Result<(), Error> {
         let root = match &citation.cited {
             Cited::File { project, .. } => {
@@ -304,7 +277,6 @@ impl Upstream {
     }
 }
 
-/// One comment of one or more lines, read as one text.
 #[derive(Default)]
 struct Comment {
     text: String,
@@ -342,7 +314,6 @@ impl Comment {
     }
 }
 
-/// Finds the citations in a comment's text, each with the byte it starts at.
 fn cite(text: &str) -> Vec<(usize, String, Cited)> {
     const PORTED: &str = "Ported from ";
 
@@ -390,8 +361,6 @@ fn cite(text: &str) -> Vec<(usize, String, Cited)> {
     found
 }
 
-/// Adds the names a citation lists after its path, or the citation as
-/// unreadable where no name opens the list.
 fn cite_names(
     found: &mut Vec<(usize, String, Cited)>,
     begin: usize,
@@ -409,7 +378,6 @@ fn cite_names(
     }
 }
 
-/// Returns where the sentence that opens `text` ends.
 fn sentence_end(text: &str) -> usize {
     let bytes = text.as_bytes();
     let mut depth = 0_usize;
@@ -443,8 +411,6 @@ fn header(sentence: &str) -> Option<(Vec<String>, String, String)> {
     Some((paths, project.trim().to_owned(), constant.trim().to_owned()))
 }
 
-/// Reads the upstream path that opens `text`, returning it and the text
-/// after it.
 fn leading_path(text: &str) -> Option<(String, &str)> {
     let end = text
         .find(|c: char| !(c.is_ascii_alphanumeric() || "_./+-".contains(c)))
@@ -473,7 +439,6 @@ fn closing(text: &str) -> Option<usize> {
     None
 }
 
-/// Splits `text` at each `separator` outside parentheses.
 fn split_top(text: &str, separator: char) -> Vec<&str> {
     let mut parts = Vec::new();
     let mut depth = 0_usize;
@@ -502,7 +467,6 @@ fn names(text: &str) -> Vec<Name> {
         .collect()
 }
 
-/// Reads one name, the whole of `text`.
 fn name(text: &str) -> Option<Name> {
     let tokens = lex(text).tokens;
     let mut parser = NameParser {
@@ -600,7 +564,6 @@ struct Declarations {
 }
 
 struct Declaration {
-    /// Its qualified name, with namespaces left out.
     path: Vec<String>,
     /// The tokens of a function's parameters; `None` for anything else.
     parameters: Option<Vec<String>>,
@@ -708,7 +671,6 @@ impl Declarations {
 
 struct Lexed {
     tokens: Vec<String>,
-    /// The name of each macro a `#define` declares.
     macros: Vec<String>,
 }
 
@@ -815,8 +777,6 @@ fn find_from(bytes: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
         .map(|position| from + position)
 }
 
-/// Returns where the directive starting at `at` ends, its continued lines
-/// included.
 fn directive_end(bytes: &[u8], at: usize) -> usize {
     let mut end = at;
     while let Some(newline) = find_from(bytes, end, b"\n") {
@@ -854,7 +814,6 @@ fn quoted_end(bytes: &[u8], at: usize, quote: u8) -> usize {
     bytes.len()
 }
 
-/// Returns where a raw string literal opening at `at`, its quote, ends.
 fn raw_end(bytes: &[u8], at: usize) -> usize {
     let Some(open) = find_from(bytes, at, b"(") else {
         return bytes.len();
@@ -865,8 +824,6 @@ fn raw_end(bytes: &[u8], at: usize) -> usize {
     find_from(bytes, open, &terminator).map_or(bytes.len(), |end| end + terminator.len())
 }
 
-/// Returns the token that closes the bracket at `open`, counting brackets of
-/// its kind alone.
 fn matching(tokens: &[String], open: usize) -> Option<usize> {
     let (opening, closing) = match tokens.get(open)?.as_str() {
         "(" => ("(", ")"),
@@ -888,7 +845,6 @@ fn matching(tokens: &[String], open: usize) -> Option<usize> {
     None
 }
 
-/// Returns the `>` that closes the template arguments opening at `open`.
 fn angle_end(tokens: &[String], open: usize) -> Option<usize> {
     let mut depth = 0_usize;
     let mut index = open;
@@ -912,7 +868,6 @@ fn angle_end(tokens: &[String], open: usize) -> Option<usize> {
     None
 }
 
-/// Returns the `<` that opens the template arguments closing at `close`.
 fn angle_start(tokens: &[String], close: usize) -> Option<usize> {
     let mut depth = 0_usize;
     for index in (0..=close).rev() {
@@ -1296,8 +1251,6 @@ impl<'a> Scanner<'a> {
         self.at = index;
     }
 
-    /// Declares the variable a declaration names last, before any array
-    /// bounds.
     fn declare_variable(&mut self, start: usize, end: usize) {
         let mut end = end;
         while end > start && self.token(end - 1) == Some("]") {
@@ -1321,7 +1274,6 @@ impl<'a> Scanner<'a> {
         }
     }
 
-    /// Reads a function's declarator from its parameters at `self.at`.
     fn function(&mut self, name: Vec<String>) {
         let open = self.at;
         let Some(close) = matching(self.tokens, open) else {
@@ -1398,7 +1350,6 @@ impl<'a> Scanner<'a> {
         index
     }
 
-    /// Returns where a constructor's member initializers end, at its body.
     fn initializers_end(&self, from: usize) -> usize {
         let mut index = from;
         loop {
@@ -1444,8 +1395,6 @@ fn name_before(tokens: &[String]) -> Option<Vec<String>> {
     (!KEYWORDS.contains(&last.as_str())).then_some(components)
 }
 
-/// Reads the name component that ends at `end`, returning it and where it
-/// starts.
 fn component_before(tokens: &[String], end: usize) -> Option<(String, usize)> {
     let last = tokens.get(end.checked_sub(1)?)?;
     // An operator's symbol spans up to three tokens, as in `operator<<=`, and

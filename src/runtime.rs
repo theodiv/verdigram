@@ -27,9 +27,8 @@ pub(crate) fn sort<T>(v: &mut [T], less: impl Fn(&T, &T) -> bool) {
     });
 }
 
-/// Parses `src` as an IPv6 address, as `inet_pton` parses one, reading it as a
-/// C string, up to its first 0, with Rust's parser standing in for the C
-/// library's.
+/// Parses `src` up to its first 0 as an IPv6 address, as `inet_pton` does,
+/// with Rust's parser standing in for the C library's.
 pub(crate) fn inet_pton_ipv6(src: &[u8]) -> Option<Ipv6Addr> {
     let end = src.iter().position(|&c| c == 0).unwrap_or(src.len());
     let src = std::str::from_utf8(src.get(..end)?).ok()?;
@@ -42,21 +41,18 @@ pub(crate) trait Signed: Copy + fmt::Display {
     type Unsigned: Unsigned;
 
     const MIN: Self;
-
     /// The greatest value, in the unsigned type.
     const MAX_UNSIGNED: Self::Unsigned;
 
     /// Converts a value no greater than the greatest one, as `static_cast`
     /// does.
     fn from_unsigned(value: Self::Unsigned) -> Self;
-
     fn wrapping_neg(self) -> Self;
 }
 
 /// An unsigned integer type, whose arithmetic wraps in C++.
 pub(crate) trait Unsigned: Copy + PartialOrd + From<u8> + Not<Output = Self> {
     fn wrapping_add(self, rhs: Self) -> Self;
-
     fn wrapping_mul(self, rhs: Self) -> Self;
 }
 
@@ -66,7 +62,6 @@ macro_rules! integer_types {
             type Unsigned = $unsigned;
 
             const MIN: Self = <$signed>::MIN;
-
             const MAX_UNSIGNED: $unsigned = <$signed>::MAX.unsigned_abs();
 
             fn from_unsigned(value: $unsigned) -> Self {

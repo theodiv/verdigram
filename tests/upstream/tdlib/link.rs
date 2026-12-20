@@ -7,9 +7,8 @@
 
 use crate::tdlib::link_manager;
 
-// Ported from test/link.cpp, check_link(), without its check of what the
-// matchers find_tg_urls() and find_urls() find in the link, which the port of
-// find_entities() leaves out.
+// Ported from test/link.cpp, check_link(), without its check of what
+// find_tg_urls() and find_urls() find in the link.
 fn check_link(url: &[u8], expected: &[u8]) {
     let result = link_manager::check_link(url, false, false);
     match result {
