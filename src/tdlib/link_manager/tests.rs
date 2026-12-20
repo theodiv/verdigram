@@ -2,8 +2,6 @@ use super::*;
 
 #[test]
 fn check_link_keeps_to_the_scheme_its_flags_allow() {
-    // Each case holds its name, the link, http_only, https_only, and the link
-    // checked.
     type Case = (&'static str, &'static [u8], bool, bool, &'static [u8]);
 
     let cases: &[Case] = &[
@@ -30,8 +28,6 @@ fn check_link_keeps_to_the_scheme_its_flags_allow() {
 
 #[test]
 fn check_link_refuses_with_the_link_where_it_is_utf8() {
-    // Each case holds its name, the link, http_only, https_only, and the
-    // error's message.
     type Case = (&'static str, &'static [u8], bool, bool, &'static [u8]);
 
     let cases: &[Case] = &[

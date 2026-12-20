@@ -10,12 +10,10 @@ use crate::tdlib::message_entity::{MessageEntity, Type, fix_formatted_text};
 use crate::tdlib::user_id::UserId;
 use crate::tdutils::utf8::{utf8_utf16_length, utf8_utf16_substr};
 
-// Stands in for upstream's brace initialization of an entity.
 fn entity(r#type: Type, offset: i32, length: i32) -> MessageEntity {
     MessageEntity::new(r#type, offset, length, Vec::new())
 }
 
-// Stands in for upstream's static_cast to td::MessageEntity::Type.
 fn entity_type(number: i32) -> Type {
     const TYPES: [Type; 24] = [
         Type::Mention,
@@ -46,10 +44,9 @@ fn entity_type(number: i32) -> Type {
     TYPES[usize::try_from(number).expect("a type's number")]
 }
 
-// Stands in for td::Random's fast() and fast_bool(), which draw from a
-// std::mt19937 seeded anew on each run (tdutils/td/utils/Random.cpp,
-// Random::fast_uint32()); this one draws from a fixed seed, so a failure
-// repeats.
+// Stands in for td::Random's fast() and fast_bool()
+// (tdutils/td/utils/Random.cpp, Random::fast_uint32()), from a fixed seed, so
+// a failure repeats.
 struct Random {
     state: u64,
 }
@@ -976,36 +973,38 @@ fn message_entities_fix_formatted_text() {
         for (i, first) in entities.iter().enumerate() {
             let type_mask = 1 << first.r#type as i32;
             for second in &entities[i + 1..] {
-                // The entities are sorted.
                 assert!(
                     second.offset > first.offset
                         || (second.offset == first.offset && second.length <= first.length),
-                    "{input:?}"
+                    "entities out of order in {input:?}"
                 );
 
-                // No two intersect.
                 assert!(
                     second.offset >= first.offset + first.length
                         || second.offset + second.length <= first.offset + first.length,
-                    "{input:?}"
+                    "intersecting entities in {input:?}"
                 );
 
                 if second.offset < first.offset + first.length {
-                    // Nested entities differ in type.
-                    assert_ne!(second.r#type, first.r#type, "{input:?}");
+                    assert_ne!(
+                        second.r#type, first.r#type,
+                        "nested entities of one type in {input:?}"
+                    );
 
-                    // Pre entities contain no other entity.
-                    assert_eq!(type_mask & pre_mask, 0, "{input:?}");
+                    assert_eq!(
+                        type_mask & pre_mask,
+                        0,
+                        "an entity inside a pre entity in {input:?}"
+                    );
 
                     if (type_mask & splittable_mask) == 0
                         && first.r#type != Type::BlockQuote
                         && first.r#type != Type::ExpandableBlockQuote
                     {
-                        // Continuous entities contain splittable ones alone.
                         assert_ne!(
                             (1 << second.r#type as i32) & splittable_mask,
                             0,
-                            "{input:?}"
+                            "a non-splittable entity inside a continuous one in {input:?}"
                         );
                     }
                 }

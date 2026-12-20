@@ -15,8 +15,6 @@ use std::time::{Duration, Instant};
 
 use super::pins::{BOT_API_COMMIT, BOT_API_VERSION, TDLIB_COMMIT, TDLIB_VERSION};
 
-/// The pinned checkout of telegram-bot-api, with its TDLib at `td`, below the
-/// package.
 pub(crate) const CHECKOUT: &str = "tests/data/telegram_bot_api";
 
 const DRIVER: &str = "the reference";
@@ -32,7 +30,6 @@ const EXCERPT_BYTES: usize = 2000;
 /// The tests that build run in parallel, so their builds take turns.
 static BUILD: Mutex<()> = Mutex::new(());
 
-/// A request: a method's name and its formatted-text field's bytes.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Request<'a> {
     pub(crate) method: &'a str,
@@ -193,35 +190,35 @@ impl Reference {
 
 #[derive(Debug)]
 pub(crate) enum Error {
-    /// The driver gave more answers than it took requests.
-    Answers { requests: usize },
-    /// The folder holds no checkout, or one at another commit or version
-    /// than the pins.
-    Checkout { path: PathBuf, found: String },
-    /// The answer to a request held bytes that are no UTF-8.
-    Encoding { request: usize },
-    /// The driver ended before it answered a request; its standard error's
-    /// end is kept.
+    Answers {
+        requests: usize,
+    },
+    Checkout {
+        path: PathBuf,
+        found: String,
+    },
+    Encoding {
+        request: usize,
+    },
     Ended {
         request: usize,
         status: ExitStatus,
         stderr: String,
     },
-    /// A program ended with a failure; its standard error's end is kept.
     Failed {
         program: &'static str,
         status: ExitStatus,
         stderr: String,
     },
-    /// The driver gave no answer to a request within `ANSWER_TIMEOUT`.
-    Hang { request: usize },
-    /// A file or folder of the build could not be read or written.
-    Io { path: PathBuf, source: io::Error },
-    /// The driver did not end within `ANSWER_TIMEOUT` of its input's end.
+    Hang {
+        request: usize,
+    },
+    Io {
+        path: PathBuf,
+        source: io::Error,
+    },
     NoExit,
-    /// The driver's pipes could not be opened or joined.
     Pipe,
-    /// A program could not start, or its pipes failed.
     Start {
         program: &'static str,
         source: io::Error,
@@ -298,8 +295,6 @@ impl error::Error for Error {
     }
 }
 
-/// Checks that `path` holds a checkout at `commit` of the CMake project
-/// `project` at `version`.
 pub(crate) fn check_checkout(
     path: &Path,
     commit: &str,

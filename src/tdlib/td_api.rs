@@ -27,7 +27,7 @@ pub(crate) struct Message {
 }
 
 // Ported from td/generate/scheme/td_api.tl, MessageContent, with messageText
-// alone, without its link preview and their options, which no verdict reads.
+// alone, without its link preview and its options.
 #[cfg_attr(test, derive(Debug, PartialEq))]
 pub(crate) enum MessageContent {
     MessageText { text: Option<FormattedText> },

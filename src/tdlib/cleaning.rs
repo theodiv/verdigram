@@ -40,7 +40,7 @@ pub(crate) fn replace_offending_characters(str: &mut [u8]) {
 
 // Ported from td/telegram/misc.cpp, clean_input_string().
 pub(crate) fn clean_input_string(str: &mut Vec<u8>) -> bool {
-    const LENGTH_LIMIT: usize = 35000; // server-side limit
+    const LENGTH_LIMIT: usize = 35000;
     if !check_utf8(str) {
         return false;
     }
@@ -51,8 +51,6 @@ pub(crate) fn clean_input_string(str: &mut Vec<u8>) -> bool {
     while pos < str_size {
         let c = c_str_at(str, pos);
         match c {
-            // Control characters become spaces, but for '\n', which stays, and
-            // '\r', which goes.
             0..=9 | 11 | 12 | 14..=32 => {
                 if let Some(slot) = str.get_mut(new_size) {
                     *slot = b' ';
@@ -71,7 +69,6 @@ pub(crate) fn clean_input_string(str: &mut Vec<u8>) -> bool {
                         }
                     }
                 }
-                // Remove the vertical lines \xcc[\xb3\xbf\x8a].
                 if c == 0xcc && pos.wrapping_add(1) < str_size {
                     let next = c_str_at(str, pos.wrapping_add(1));
                     if next == 0xb3 || next == 0xbf || next == 0x8a {
@@ -102,8 +99,8 @@ pub(crate) fn clean_input_string(str: &mut Vec<u8>) -> bool {
     true
 }
 
-// Ported from td/telegram/misc.cpp,
-// space_characters in strip_empty_characters().
+// Ported from td/telegram/misc.cpp, space_characters
+// in strip_empty_characters().
 const SPACE_CHARACTERS: [&str; 19] = [
     "\u{1680}", "\u{180E}", "\u{2000}", "\u{2001}", "\u{2002}", "\u{2003}", "\u{2004}", "\u{2005}",
     "\u{2006}", "\u{2007}", "\u{2008}", "\u{2009}", "\u{200A}", "\u{202E}", "\u{202F}", "\u{205F}",
@@ -120,8 +117,6 @@ pub(crate) fn strip_empty_characters(
     static CAN_BE_FIRST: LazyLock<[bool; 256]> = LazyLock::new(|| {
         let mut can_be_first = [false; 256];
         for space_ch in SPACE_CHARACTERS {
-            // Upstream asserts CHECK(std::strlen(space_ch) == 3), which each
-            // entry's three bytes keep.
             let first = c_str_at(space_ch.as_bytes(), 0);
             if let Some(entry) = can_be_first.get_mut(usize::from(first)) {
                 *entry = true;
@@ -132,11 +127,8 @@ pub(crate) fn strip_empty_characters(
         }
         can_be_first
     });
-    // Upstream asserts CHECK(can_be_first_inited), which the table's first
-    // use keeps.
     let can_be_first = |c: u8| CAN_BE_FIRST.get(usize::from(c)) == Some(&true);
 
-    // Each space character becomes a space.
     let mut i: usize = 0;
     while i < str.len() && !can_be_first(c_str_at(&str, i)) {
         i = i.wrapping_add(1);
@@ -196,13 +188,8 @@ pub(crate) fn strip_empty_characters(
         max_length,
     ));
 
-    // The text is empty if it holds nothing but spaces, line feeds, and the
-    // empty characters: U+200B to U+200F (E2 80 8B to E2 80 8F), U+202E
-    // (E2 80 AE), U+FEFF (EF BB BF), and U+00A0 (C2 A0).
-    //
-    // Past `trimmed`'s end, upstream reads on into the string, where this reads
-    // 0; either read ends in returning `trimmed`, since a check that takes a
-    // byte past the end moves `i` beyond the end.
+    // Past `trimmed`'s end, upstream reads on into the string where this reads 0;
+    // either read ends in returning `trimmed`.
     i = 0;
     loop {
         if i == trimmed.len() {

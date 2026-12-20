@@ -6,7 +6,6 @@ use std::ffi::OsStr;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-/// The name each diagnostic line opens with.
 const PROGRAM: &str = env!("CARGO_BIN_NAME");
 
 const VERSION: &str = concat!(env!("CARGO_BIN_NAME"), " ", env!("CARGO_PKG_VERSION"));
@@ -20,13 +19,9 @@ Options:
       --help     Print help
       --version  Print version";
 
-/// The program's exit codes.
 enum Exit {
-    /// The program did what its arguments asked.
     Ok = 0,
-    /// The program failed in a way no other code names.
     Failure = 1,
-    /// The arguments are not ones the program takes.
     Usage = 2,
 }
 

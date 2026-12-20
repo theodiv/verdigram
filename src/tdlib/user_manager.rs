@@ -10,8 +10,7 @@ use crate::tdlib::user_id::UserId;
 use crate::tdutils::status::{Result, Status};
 
 // Ported from td/telegram/UserManager.h, UserManager, with the bot's own ID
-// alone of its state: the users it knows come from Telegram's servers, which
-// the port never reaches, so it knows none.
+// alone of its state.
 pub(crate) struct UserManager {
     pub(crate) my_id: UserId,
 }
@@ -49,7 +48,6 @@ impl UserManager {
     pub(crate) fn get_input_user_force(&self, user_id: UserId) -> InputUser {
         let r_input_user = self.get_input_user(user_id);
         let Ok(input_user) = r_input_user else {
-            // Upstream asserts CHECK(user_id.is_valid()) here.
             return InputUser::InputUser {
                 user_id: user_id.get(),
                 access_hash: 0,
@@ -59,8 +57,7 @@ impl UserManager {
     }
 
     // Ported from td/telegram/UserManager.cpp,
-    // UserManager::get_user_id_object(), without what it sends for a user it
-    // knows nothing about.
+    // UserManager::get_user_id_object(), without what it sends for an unknown user.
     pub(crate) fn get_user_id_object(&self, user_id: UserId) -> i64 {
         user_id.get()
     }

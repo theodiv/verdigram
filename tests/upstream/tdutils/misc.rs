@@ -9,8 +9,7 @@ use crate::tdutils::strings::{full_split, split, to_integer, to_integer_safe};
 use crate::tdutils::utf8::check_utf8;
 
 // Ported from tdutils/test/misc.cpp, TEST(Misc, to_integer), without its
-// checks of unsigned and 16-bit types, which no path reads, so the port has no
-// to_integer() for them.
+// checks of unsigned and 16-bit types.
 #[test]
 fn misc_to_integer() {
     assert_eq!(to_integer::<i32>(b"-1234567"), -1234567);

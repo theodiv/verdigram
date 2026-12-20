@@ -13,7 +13,7 @@ use crate::tdlib::td_api;
 use crate::tdutils::status::Result;
 
 // Ported from td/telegram/InputMessageText.h, InputMessageText, with the text
-// alone, the one field the port's inputMessageText carries.
+// alone.
 pub(crate) struct InputMessageText {
     pub(crate) text: FormattedText,
 }
@@ -26,7 +26,6 @@ pub(crate) fn process_input_message_text(
     input_message_content: td_api::InputMessageContent,
     for_draft: bool,
 ) -> Result<InputMessageText> {
-    // Upstream asserts here that the content is an inputMessageText.
     let td_api::InputMessageContent::InputMessageText { text } = input_message_content;
     // Upstream reads the link preview options here, which the port's
     // inputMessageText does not carry, so only a draft's text may be empty.

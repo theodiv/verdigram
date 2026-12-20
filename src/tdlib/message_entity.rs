@@ -95,7 +95,6 @@ impl MessageEntity {
     // MessageEntity::MessageEntity(Type type, int32 offset, int32 length,
     //     int32 media_timestamp).
     fn with_media_timestamp(r#type: Type, offset: i32, length: i32, media_timestamp: i32) -> Self {
-        // Upstream asserts CHECK(type == Type::MediaTimestamp) here.
         Self {
             media_timestamp,
             ..Self::new(r#type, offset, length, Vec::new())
@@ -111,7 +110,6 @@ impl MessageEntity {
         length: i32,
         custom_emoji_id: CustomEmojiId,
     ) -> Self {
-        // Upstream asserts CHECK(type == Type::CustomEmoji) here.
         Self {
             custom_emoji_id,
             ..Self::new(r#type, offset, length, Vec::new())
@@ -122,7 +120,6 @@ impl MessageEntity {
     // MessageEntity::MessageEntity(Type type, int32 offset, int32 length,
     //     FormattedDate date).
     fn with_date(r#type: Type, offset: i32, length: i32, date: FormattedDate) -> Self {
-        // Upstream asserts CHECK(type == Type::FormattedDate) here.
         Self {
             date,
             ..Self::new(r#type, offset, length, Vec::new())
@@ -169,10 +166,7 @@ pub(crate) struct FormattedText {
 }
 
 // Ported from td/telegram/MessageEntity.cpp,
-// priorities in MessageEntity::get_type_priority(), each beside its type.
-//
-// The table's length holds it to a priority per type, as upstream's
-// static_assert does.
+// priorities in MessageEntity::get_type_priority().
 const PRIORITIES: [(Type, i32); Type::Size as usize] = [
     (Type::Mention, 50),
     (Type::Hashtag, 50),
@@ -258,10 +252,7 @@ impl MessageEntity {
                 formatting_type: self.date.get_date_time_formatting_type_object(),
             }),
             Type::TonAddress => Some(TextEntityType::TextEntityTypeTonAddress),
-            Type::Size => {
-                // Upstream asserts UNREACHABLE() here.
-                None
-            }
+            Type::Size => None,
         }
     }
 
@@ -457,15 +448,12 @@ const SPLITTABLE_ENTITY_TYPE_COUNT: usize = 5;
 // get_splittable_entity_type_index().
 fn get_splittable_entity_type_index(r#type: Type) -> usize {
     let index = if (r#type as i32) <= (Type::Bold as i32).wrapping_add(1) {
-        // The type is Bold or Italic.
         (r#type as i32).wrapping_sub(Type::Bold as i32)
     } else if (r#type as i32) <= (Type::Underline as i32).wrapping_add(1) {
-        // The type is Underline or Strikethrough.
         (r#type as i32)
             .wrapping_sub(Type::Underline as i32)
             .wrapping_add(2)
     } else {
-        // Upstream asserts CHECK(type == MessageEntity::Type::Spoiler).
         4
     };
     // Only a splittable type comes here, so the index is never negative.
@@ -477,7 +465,6 @@ fn are_entities_valid(entities: &[MessageEntity]) -> bool {
     if entities.is_empty() {
         return true;
     }
-    // Upstream asserts check_is_sorted(entities) here.
 
     let mut end_pos = [-1_i32; SPLITTABLE_ENTITY_TYPE_COUNT];
     let mut nested_entities_stack: Vec<&MessageEntity> = Vec::new();
@@ -494,37 +481,28 @@ fn are_entities_valid(entities: &[MessageEntity]) -> bool {
 
         if let Some(&back) = nested_entities_stack.last() {
             if entity.offset.wrapping_add(entity.length) > back.offset.wrapping_add(back.length) {
-                // The entity intersects a previous one.
                 return false;
             }
             if (nested_entity_type_mask & get_entity_type_mask(entity.r#type)) != 0 {
-                // The entity has the type of an entity it nests in.
                 return false;
             }
             let parent_type = back.r#type;
             if is_pre_entity(parent_type) {
-                // Pre and Code can't contain nested entities.
                 return false;
             }
-            // From here on, no parent is a pre entity.
             if is_pre_entity(entity.r#type)
                 && (nested_entity_type_mask & !get_blockquote_entities_mask()) != 0
             {
-                // Pre and Code can't be part of other entities, blockquotes
-                // aside.
                 return false;
             }
             if (is_continuous_entity(entity.r#type) || is_blockquote_entity(entity.r#type))
                 && (nested_entity_type_mask & get_continuous_entities_mask()) != 0
             {
-                // Continuous and blockquote entities can't be part of another
-                // continuous entity.
                 return false;
             }
             if is_blockquote_entity(entity.r#type)
                 && (nested_entity_type_mask & get_blockquote_entities_mask()) != 0
             {
-                // Blockquote entities can't be nested.
                 return false;
             }
             if (nested_entity_type_mask & get_splittable_entities_mask()) != 0 {
@@ -551,15 +529,10 @@ fn are_entities_valid(entities: &[MessageEntity]) -> bool {
     true
 }
 
-// Ported from td/telegram/MessageEntity.cpp, remove_intersecting_entities(),
-// through Vec::retain, as remove_if() is.
-//
-// Each entity that intersects an earlier one goes, a nested one included.
+// Ported from td/telegram/MessageEntity.cpp, remove_intersecting_entities().
 fn remove_intersecting_entities(entities: &mut Vec<MessageEntity>) {
-    // Upstream asserts check_is_sorted(entities) here.
     let mut last_entity_end: i32 = 0;
     entities.retain(|entity| {
-        // Upstream asserts CHECK(entities[i].length > 0).
         if entity.offset >= last_entity_end {
             last_entity_end = entity.offset.wrapping_add(entity.length);
             return true;
@@ -569,18 +542,15 @@ fn remove_intersecting_entities(entities: &mut Vec<MessageEntity>) {
 }
 
 // Ported from td/telegram/MessageEntity.cpp,
-// remove_entities_intersecting_blockquote(), through Vec::retain, as
-// remove_if() is.
+// remove_entities_intersecting_blockquote().
 //
 // Both vectors are sorted, and no two entities of one vector overlap.
 fn remove_entities_intersecting_blockquote(
     entities: &mut Vec<MessageEntity>,
     blockquote_entities: &[MessageEntity],
 ) {
-    // Upstream asserts check_non_intersecting(entities) and
-    // check_non_intersecting(blockquote_entities) here.
     if blockquote_entities.is_empty() {
-        return; // fast path
+        return;
     }
 
     let mut blockquote_it: usize = 0;
@@ -872,7 +842,6 @@ fn get_message_entities(
                 ));
             }
         }
-        // Upstream asserts CHECK(!entities.empty()) here.
         if !allow_all
             && entities
                 .last()
@@ -1091,9 +1060,7 @@ fn get_message_entities_from_server(
             telegram_api::MessageEntity::MessageEntityDiffInsert { .. }
             | telegram_api::MessageEntity::MessageEntityDiffReplace { .. }
             | telegram_api::MessageEntity::MessageEntityDiffDelete { .. } => {}
-            telegram_api::MessageEntity::InputMessageEntityMentionName { .. } => {
-                // Upstream asserts UNREACHABLE() here.
-            }
+            telegram_api::MessageEntity::InputMessageEntityMentionName { .. } => {}
         }
     }
     entities
@@ -1102,14 +1069,11 @@ fn get_message_entities_from_server(
 // Ported from td/telegram/MessageEntity.cpp,
 // clean_input_string_with_entities().
 //
-// Cleans the text as clean_input_string() does, and fixes the entities, which
-// are sorted and may nest, but never intersect.
+// The entities are sorted and may nest, but never intersect.
 fn clean_input_string_with_entities(
     text: &[u8],
     entities: &mut [MessageEntity],
 ) -> Result<Vec<u8>> {
-    // Upstream asserts check_is_sorted(entities) here.
-
     struct EntityInfo {
         entity: usize,
         utf16_skipped_before: i32,
@@ -1142,7 +1106,6 @@ fn clean_input_string_with_entities(
                 }
 
                 if utf16_offset != entity_end {
-                    // Upstream asserts CHECK(utf16_offset == entity_end + 1).
                     return Err(Status::error(
                         400,
                         format!(
@@ -1165,8 +1128,6 @@ fn clean_input_string_with_entities(
                     break;
                 }
                 if utf16_offset != entity.offset {
-                    // Upstream asserts
-                    // CHECK(utf16_offset == entities[current_entity].offset + 1).
                     return Err(Status::error(
                         400,
                         format!(
@@ -1186,8 +1147,6 @@ fn clean_input_string_with_entities(
         }
 
         match c {
-            // Control characters become spaces, but for '\n', which stays, and
-            // '\r', which goes.
             0..=9 | 11 | 12 | 14..=32 => {
                 result.push(b' ');
                 utf16_offset = utf16_offset.wrapping_add(1);
@@ -1203,7 +1162,6 @@ fn clean_input_string_with_entities(
                         .wrapping_add(1)
                         .wrapping_add(i32::from(c >= 0xf0));
                 }
-                // Remove \xe2\x80[\xa8-\xae].
                 if c == 0xe2 && pos.wrapping_add(2) < text_size {
                     let mut next = c_str_at(text, pos.wrapping_add(1));
                     if next == 0x80 {
@@ -1215,7 +1173,6 @@ fn clean_input_string_with_entities(
                         }
                     }
                 }
-                // Remove the vertical lines \xcc[\xb3\xbf\x8a].
                 if c == 0xcc && pos.wrapping_add(1) < text_size {
                     let next = c_str_at(text, pos.wrapping_add(1));
                     if next == 0xb3 || next == 0xbf || next == 0x8a {
@@ -1370,7 +1327,6 @@ fn split_entities(entities: &mut Vec<MessageEntity>, other_entities: &[MessageEn
                 if entity.offset >= end_offset {
                     break;
                 }
-                // Upstream asserts CHECK(is_splittable_entity(it->type)).
                 let index = get_splittable_entity_type_index(entity.r#type);
                 let end_pos = self.end_pos.get(index).copied().unwrap_or(0);
                 if entity.offset <= end_pos && end_pos != 0 {
@@ -1413,9 +1369,6 @@ fn split_entities(entities: &mut Vec<MessageEntity>, other_entities: &[MessageEn
             self.add_entities(offset);
         }
     }
-
-    // Upstream asserts check_is_sorted(entities) and
-    // check_is_sorted(other_entities) here.
 
     let result = {
         let mut splitter = Splitter {
@@ -1466,7 +1419,7 @@ fn fix_entities(entities: &mut Vec<MessageEntity>) {
     sort_entities(entities);
 
     if are_entities_valid(entities) {
-        return; // fast path
+        return;
     }
 
     let mut continuous_entities = Vec::new();
@@ -1481,15 +1434,11 @@ fn fix_entities(entities: &mut Vec<MessageEntity>) {
             continuous_entities.push(entity);
         }
     }
-    // Continuous entities can't intersect each other.
     remove_intersecting_entities(&mut continuous_entities);
 
     if !blockquote_entities.is_empty() {
-        // Blockquote entities can't intersect each other.
         remove_intersecting_entities(&mut blockquote_entities);
 
-        // Blockquote entities can contain continuous entities, but can't
-        // intersect them in the other ways.
         remove_entities_intersecting_blockquote(&mut continuous_entities, &blockquote_entities);
 
         combine(&mut continuous_entities, blockquote_entities);
@@ -1497,17 +1446,13 @@ fn fix_entities(entities: &mut Vec<MessageEntity>) {
     }
 
     *entities = resplit_entities(splittable_entities, continuous_entities);
-    // Upstream asserts check_is_sorted(entities) here.
 }
 
 // Ported from td/telegram/MessageEntity.cpp, merge_new_entities().
 fn merge_new_entities(entities: &mut Vec<MessageEntity>, mut new_entities: Vec<MessageEntity>) {
-    // Upstream asserts check_is_sorted(entities) here.
     if new_entities.is_empty() {
-        return; // fast path
+        return;
     }
-
-    // Upstream asserts check_non_intersecting(new_entities) here.
 
     let mut continuous_entities = Vec::new();
     let mut blockquote_entities = Vec::new();
@@ -1534,7 +1479,6 @@ fn merge_new_entities(entities: &mut Vec<MessageEntity>, mut new_entities: Vec<M
     }
 
     *entities = resplit_entities(splittable_entities, continuous_entities);
-    // Upstream asserts check_is_sorted(entities) here.
 }
 
 // Ported from td/telegram/MessageEntity.cpp, fix_formatted_text().
@@ -1610,8 +1554,6 @@ pub(crate) fn fix_formatted_text(
     if skip_trim {
         *text = result;
     } else {
-        // Trim the end.
-        // Upstream asserts CHECK(last_non_whitespace_pos < result.size()).
         result.truncate(last_non_whitespace_pos.wrapping_add(1));
         while entities
             .last()
@@ -1628,14 +1570,12 @@ pub(crate) fn fix_formatted_text(
                     .wrapping_add(1)
                     .wrapping_sub(entity.offset);
                 need_sort = true;
-                // Upstream asserts CHECK(entity.length > 0).
             }
         }
         if need_sort {
             sort_entities(entities);
         }
 
-        // Trim the start, up to the first entity.
         let mut first_non_whitespaces_pos: usize = 0;
         // The offsets are never negative here.
         let first_entity_begin_pos = entities.first().map_or(result.len(), |entity| {
@@ -1658,13 +1598,11 @@ pub(crate) fn fix_formatted_text(
                 .to_vec();
             for entity in entities.iter_mut() {
                 entity.offset = entity.offset.wrapping_sub(offset);
-                // Upstream asserts CHECK(entity.offset >= 0).
             }
         } else {
             *text = result;
         }
     }
-    // Upstream asserts LOG_CHECK(check_utf8(text)) here.
 
     if is_empty_string(text) {
         if !allow_empty {
@@ -1676,7 +1614,7 @@ pub(crate) fn fix_formatted_text(
         }
     }
 
-    const LENGTH_LIMIT: usize = 35000; // server-side limit
+    const LENGTH_LIMIT: usize = 35000;
     if text.len() > LENGTH_LIMIT {
         let mut new_size = LENGTH_LIMIT;
         while !is_utf8_character_first_code_unit(c_str_at(text, new_size)) {
@@ -1774,11 +1712,8 @@ pub(crate) fn get_formatted_text(
         ltrim_count,
     )?;
 
-    // Where always_parse_markdown is set, upstream parses the text again
-    // through parse_markdown_v3() here; the server never sets it.
-    //
-    // Upstream's remove_unallowed_entities() removes nothing for a bot, which
-    // has no secret chats and may use any custom emoji
+    // The server never sets always_parse_markdown, which would parse the text
+    // again here, and remove_unallowed_entities() removes nothing for a bot
     // (td/telegram/DialogManager.cpp,
     //     DialogManager::can_use_premium_custom_emoji_in_dialog()).
     Ok(FormattedText {
@@ -1802,7 +1737,7 @@ pub(crate) fn get_input_message_entities(
 ) -> Vec<telegram_api::MessageEntity> {
     let mut result = Vec::new();
     let mut splittable_entities = Vec::new();
-    const MAX_USER_ENTITY_COUNT: usize = 100; // server-side limit
+    const MAX_USER_ENTITY_COUNT: usize = 100;
     let mut user_entity_count: usize = 0;
     for entity in entities {
         if !is_user_entity(entity.r#type) {
@@ -1860,7 +1795,6 @@ pub(crate) fn get_input_message_entities(
                 });
             }
             Type::MentionName => {
-                // Upstream asserts CHECK(user_manager != nullptr) here.
                 let input_user = user_manager.get_input_user_force(entity.user_id);
                 result.push(telegram_api::MessageEntity::InputMessageEntityMentionName {
                     offset: entity.offset,
@@ -1898,9 +1832,7 @@ pub(crate) fn get_input_message_entities(
             | Type::Spoiler
             | Type::CustomEmoji
             | Type::TonAddress
-            | Type::Size => {
-                // Upstream asserts UNREACHABLE() here.
-            }
+            | Type::Size => {}
         }
     }
     split_entities(&mut splittable_entities, &[]);
@@ -1960,9 +1892,7 @@ pub(crate) fn get_input_message_entities(
             | Type::ExpandableBlockQuote
             | Type::FormattedDate
             | Type::TonAddress
-            | Type::Size => {
-                // Upstream asserts UNREACHABLE() here.
-            }
+            | Type::Size => {}
         }
     }
 

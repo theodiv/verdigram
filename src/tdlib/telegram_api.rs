@@ -6,7 +6,7 @@
 // Version 1.0; see LICENSE-BOOST.
 
 // Ported from td/generate/scheme/telegram_api.tl, InputUser, without
-// inputUserEmpty and inputUserFromMessage, which no path builds.
+// inputUserEmpty and inputUserFromMessage.
 #[derive(Debug, PartialEq)]
 pub(crate) enum InputUser {
     InputUserSelf,
@@ -14,7 +14,7 @@ pub(crate) enum InputUser {
 }
 
 // Ported from td/generate/scheme/telegram_api.tl, MessageEntity, without the
-// flags fields, which only serialization reads.
+// flags fields.
 #[expect(
     clippy::enum_variant_names,
     reason = "each variant keeps the name of its TL constructor"

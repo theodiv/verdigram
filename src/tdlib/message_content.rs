@@ -13,22 +13,20 @@ use crate::tdlib::td_api;
 use crate::tdutils::status::{Result, Status};
 use crate::tdutils::utf8::utf8_length;
 
-// Ported from td/telegram/MessageContent.h, MessageContent, with a text alone
-// of the contents that derive from it.
+// Ported from td/telegram/MessageContent.h, MessageContent, with a text alone.
 #[derive(Debug)]
 pub(crate) enum MessageContent {
     MessageText(MessageText),
 }
 
 // Ported from td/telegram/MessageContent.h, InputMessageContent, with the
-// content alone, since a text keeps the other fields at their defaults.
+// content alone.
 #[derive(Debug)]
 pub(crate) struct InputMessageContent {
     pub(crate) content: MessageContent,
 }
 
-// Ported from td/telegram/MessageContent.cpp, MessageText, with the text alone,
-// the one field a bot's InputMessageText gives it.
+// Ported from td/telegram/MessageContent.cpp, MessageText, with the text alone.
 #[derive(Debug)]
 pub(crate) struct MessageText {
     pub(crate) text: FormattedText,
@@ -45,8 +43,7 @@ fn extract_input_caption(
 }
 
 // Ported from td/telegram/MessageContent.cpp, create_input_message_content(),
-// for a bot's text, which reads none of the caption, file, thumbnail, stickers,
-// or premium status its caller passes.
+// for a bot's text.
 fn create_input_message_content(
     dialog_id: DialogId,
     input_message_content: td_api::InputMessageContent,
@@ -120,7 +117,6 @@ pub(crate) fn get_message_content_object(
     skip_bot_commands: bool,
     max_media_timestamp: i32,
 ) -> td_api::MessageContent {
-    // Upstream asserts CHECK(content != nullptr) here.
     match content {
         MessageContent::MessageText(m) => {
             // A text that can be an animated emoji stays a text, since a bot
@@ -142,7 +138,6 @@ pub(crate) fn get_message_content_object(
 // Ported from td/telegram/MessageContent.cpp, get_message_content_text(), for
 // a text.
 pub(crate) fn get_message_content_text(content: &MessageContent) -> &FormattedText {
-    // Upstream asserts CHECK(content != nullptr) here.
     match content {
         MessageContent::MessageText(m) => &m.text,
     }

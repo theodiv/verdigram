@@ -28,7 +28,6 @@ pub(crate) struct DialogId {
 impl DialogId {
     // Ported from td/telegram/DialogId.h, DialogId::ZERO_SECRET_CHAT_ID.
     const ZERO_SECRET_CHAT_ID: i64 = -2000000000000;
-
     // Ported from td/telegram/DialogId.h, DialogId::ZERO_CHANNEL_ID.
     const ZERO_CHANNEL_ID: i64 = -1000000000000;
 
@@ -39,7 +38,6 @@ impl DialogId {
 
     // Ported from td/telegram/DialogId.cpp, DialogId::get_type().
     fn get_type(&self) -> DialogType {
-        // Upstream's static_asserts hold the ranges below continuous.
         let id = self.id;
         if id < 0 {
             if MAX_CHAT_ID.wrapping_neg() <= id {

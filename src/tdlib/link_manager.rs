@@ -95,7 +95,6 @@ fn check_link_impl(link: &[u8], http_only: bool, https_only: bool) -> Result<Vec
         }
 
         let mut query = http_url.query.as_slice();
-        // Upstream asserts CHECK(query[0] == '/') here.
         if let [_, b'?', ..] = query {
             query = query.get(1..).unwrap_or_default();
         }

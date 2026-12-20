@@ -16,8 +16,6 @@ fn remove_if_reports_a_vector_it_leaves_alone() {
 
 #[test]
 fn combine_puts_the_longer_vectors_elements_first() {
-    // Each case holds its name, its destination, its source, and the combined
-    // vector.
     type Case = (&'static str, Vec<i32>, Vec<i32>, Vec<i32>);
 
     let cases: &[Case] = &[

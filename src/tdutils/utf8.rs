@@ -50,9 +50,9 @@ pub(crate) fn utf8_truncate(str: &[u8], mut length: usize) -> &[u8] {
 #[expect(dead_code, reason = "upstream names the state that no transition sets")]
 const UTF8_REJECT: u32 = 0; // zero, so every transition left unset leads to it
 const UTF8_ACCEPT: u32 = 6;
-const UTF8_NEED_1: u32 = 12; // one more continuation byte is needed
-const UTF8_NEED_2: u32 = 18; // two more continuation bytes are needed
-const UTF8_NEED_3: u32 = 24; // three more continuation bytes are needed
+const UTF8_NEED_1: u32 = 12;
+const UTF8_NEED_2: u32 = 18;
+const UTF8_NEED_3: u32 = 24;
 const UTF8_AFTER_E0: u32 = 30; // a continuation byte 0xA0-0xBF, then one more
 const UTF8_AFTER_ED: u32 = 36; // a continuation byte 0x80-0x9F, then one more
 const UTF8_AFTER_F0: u32 = 42; // a continuation byte 0x90-0xBF, then two more

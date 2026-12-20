@@ -47,7 +47,6 @@ impl HttpUrl {
             result.push(b':');
             result.extend_from_slice(self.specified_port.to_string().as_bytes());
         }
-        // Upstream asserts LOG_CHECK(!query_.empty() && query_[0] == '/') here.
         result.extend_from_slice(&self.query);
         result
     }
@@ -113,7 +112,6 @@ pub(crate) fn parse_url(url: &[u8], default_protocol: Protocol) -> Result<HttpUr
         if ip_address.init_ipv6_port(host, 1).is_err() {
             return Err(Status::error(0, "Wrong IPv6 address specified in the URL"));
         }
-        // Upstream asserts CHECK(ip_address.is_ipv6()) here.
         is_ipv6 = true;
     }
     if host.is_empty() {
@@ -128,7 +126,6 @@ pub(crate) fn parse_url(url: &[u8], default_protocol: Protocol) -> Result<HttpUr
         if protocol == Protocol::Http {
             port = 80;
         } else {
-            // Upstream asserts CHECK(protocol == HttpUrl::Protocol::Https) here.
             port = 443;
         }
     }

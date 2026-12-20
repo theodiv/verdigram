@@ -26,8 +26,7 @@ pub(crate) struct Message {
 
 impl Message {
     // Ported from td/telegram/MessagesManager.h, MessagesManager::Message, its
-    // member initializers, which a bot's message keeps, since a bot never
-    // updates its bounds.
+    // member initializers, which a bot's message keeps.
     pub(crate) fn new(content: MessageContent) -> Self {
         Self {
             max_reply_media_timestamp: -1,
@@ -44,15 +43,13 @@ fn need_skip_bot_commands() -> bool {
 }
 
 // Ported from td/telegram/MessagesManager.cpp,
-// MessagesManager::on_update_sent_text_message(), for a bot, its read-back of
-// the text.
+// MessagesManager::on_update_sent_text_message(), for a bot, its read-back.
 pub(crate) fn on_update_sent_text_message(
     td: &Td,
     m: &mut Message,
     entities: Vec<telegram_api::MessageEntity>,
 ) {
     let old_message_text = get_message_content_text(&m.content);
-    // Upstream asserts CHECK(old_message_text != nullptr) here.
     let new_message_text = get_message_text(
         Some(&td.user_manager),
         old_message_text.text.clone(),
@@ -69,8 +66,7 @@ pub(crate) fn on_update_sent_text_message(
 }
 
 // Ported from td/telegram/MessagesManager.cpp,
-// MessagesManager::get_message_message_content_object(), with the arguments a
-// text reads.
+// MessagesManager::get_message_message_content_object().
 fn get_message_message_content_object(td: &Td, m: &Message) -> td_api::MessageContent {
     get_message_content_object(
         &m.content,
@@ -98,8 +94,7 @@ pub(crate) fn process_input_message_content(
     dialog_id: DialogId,
     input_message_content: Option<td_api::InputMessageContent>,
 ) -> Result<InputMessageContent> {
-    // Upstream asserts CHECK(dialog_id.is_valid()) here, and reads
-    // is_premium, which only stickers read.
+    // Upstream reads is_premium here, which only stickers read.
     get_input_message_content(dialog_id, input_message_content, td)
 }
 
