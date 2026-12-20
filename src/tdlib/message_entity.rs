@@ -15,6 +15,7 @@ use crate::tdlib::formatted_date::FormattedDate;
 use crate::tdlib::link_manager::{check_link, get_link_user_id};
 use crate::tdlib::td::Td;
 use crate::tdlib::td_api::{self, TextEntityType};
+use crate::tdlib::telegram_api;
 use crate::tdlib::user_id::UserId;
 use crate::tdlib::user_manager::UserManager;
 use crate::tdutils::algorithm::{combine, remove_if};
@@ -208,6 +209,113 @@ impl MessageEntity {
         PRIORITIES
             .get(r#type as usize)
             .map_or(0, |&(_, priority)| priority)
+    }
+
+    // Ported from td/telegram/MessageEntity.cpp,
+    // MessageEntity::get_text_entity_type_object().
+    fn get_text_entity_type_object(
+        &self,
+        user_manager: Option<&UserManager>,
+    ) -> Option<TextEntityType> {
+        match self.r#type {
+            Type::Mention => Some(TextEntityType::TextEntityTypeMention),
+            Type::Hashtag => Some(TextEntityType::TextEntityTypeHashtag),
+            Type::BotCommand => Some(TextEntityType::TextEntityTypeBotCommand),
+            Type::Url => Some(TextEntityType::TextEntityTypeUrl),
+            Type::EmailAddress => Some(TextEntityType::TextEntityTypeEmailAddress),
+            Type::Bold => Some(TextEntityType::TextEntityTypeBold),
+            Type::Italic => Some(TextEntityType::TextEntityTypeItalic),
+            Type::Underline => Some(TextEntityType::TextEntityTypeUnderline),
+            Type::Strikethrough => Some(TextEntityType::TextEntityTypeStrikethrough),
+            Type::BlockQuote => Some(TextEntityType::TextEntityTypeBlockQuote),
+            Type::Code => Some(TextEntityType::TextEntityTypeCode),
+            Type::Pre => Some(TextEntityType::TextEntityTypePre),
+            Type::PreCode => Some(TextEntityType::TextEntityTypePreCode {
+                language: self.argument.clone(),
+            }),
+            Type::TextUrl => Some(TextEntityType::TextEntityTypeTextUrl {
+                url: self.argument.clone(),
+            }),
+            Type::MentionName => Some(TextEntityType::TextEntityTypeMentionName {
+                user_id: match user_manager {
+                    None => self.user_id.get(),
+                    Some(user_manager) => user_manager.get_user_id_object(self.user_id),
+                },
+            }),
+            Type::Cashtag => Some(TextEntityType::TextEntityTypeCashtag),
+            Type::PhoneNumber => Some(TextEntityType::TextEntityTypePhoneNumber),
+            Type::BankCardNumber => Some(TextEntityType::TextEntityTypeBankCardNumber),
+            Type::MediaTimestamp => Some(TextEntityType::TextEntityTypeMediaTimestamp {
+                media_timestamp: self.media_timestamp,
+            }),
+            Type::Spoiler => Some(TextEntityType::TextEntityTypeSpoiler),
+            Type::CustomEmoji => Some(TextEntityType::TextEntityTypeCustomEmoji {
+                custom_emoji_id: self.custom_emoji_id.get(),
+            }),
+            Type::ExpandableBlockQuote => Some(TextEntityType::TextEntityTypeExpandableBlockQuote),
+            Type::FormattedDate => Some(TextEntityType::TextEntityTypeDateTime {
+                unix_time: self.date.get_date(),
+                formatting_type: self.date.get_date_time_formatting_type_object(),
+            }),
+            Type::TonAddress => Some(TextEntityType::TextEntityTypeTonAddress),
+            Type::Size => {
+                // Upstream asserts UNREACHABLE() here.
+                None
+            }
+        }
+    }
+
+    // Ported from td/telegram/MessageEntity.cpp,
+    // MessageEntity::get_text_entity_object().
+    fn get_text_entity_object(&self, user_manager: Option<&UserManager>) -> td_api::TextEntity {
+        td_api::TextEntity {
+            offset: self.offset,
+            length: self.length,
+            r#type: self.get_text_entity_type_object(user_manager),
+        }
+    }
+}
+
+// Ported from td/telegram/MessageEntity.cpp, get_text_entities_object().
+fn get_text_entities_object(
+    user_manager: Option<&UserManager>,
+    entities: &[MessageEntity],
+    skip_bot_commands: bool,
+    max_media_timestamp: i32,
+) -> Vec<Option<td_api::TextEntity>> {
+    let mut result = Vec::with_capacity(entities.len());
+
+    for entity in entities {
+        if skip_bot_commands && entity.r#type == Type::BotCommand {
+            continue;
+        }
+        if entity.r#type == Type::MediaTimestamp && max_media_timestamp < entity.media_timestamp {
+            continue;
+        }
+        let entity_object = entity.get_text_entity_object(user_manager);
+        if entity_object.r#type.is_some() {
+            result.push(Some(entity_object));
+        }
+    }
+
+    result
+}
+
+// Ported from td/telegram/MessageEntity.cpp, get_formatted_text_object().
+pub(crate) fn get_formatted_text_object(
+    user_manager: Option<&UserManager>,
+    text: &FormattedText,
+    skip_bot_commands: bool,
+    max_media_timestamp: i32,
+) -> td_api::FormattedText {
+    td_api::FormattedText {
+        text: text.text.clone(),
+        entities: get_text_entities_object(
+            user_manager,
+            &text.entities,
+            skip_bot_commands,
+            max_media_timestamp,
+        ),
     }
 }
 
@@ -774,6 +882,221 @@ fn get_message_entities(
         }
     }
     Ok(entities)
+}
+
+// Ported from td/telegram/MessageEntity.cpp,
+// get_message_entities(const UserManager *user_manager,
+//     vector<tl_object_ptr<telegram_api::MessageEntity>> &&server_entities).
+fn get_message_entities_from_server(
+    user_manager: Option<&UserManager>,
+    server_entities: Vec<telegram_api::MessageEntity>,
+) -> Vec<MessageEntity> {
+    let mut entities = Vec::with_capacity(server_entities.len());
+    for server_entity in server_entities {
+        match server_entity {
+            telegram_api::MessageEntity::MessageEntityUnknown { .. } => {}
+            telegram_api::MessageEntity::MessageEntityMention { offset, length } => {
+                entities.push(MessageEntity::new(
+                    Type::Mention,
+                    offset,
+                    length,
+                    Vec::new(),
+                ));
+            }
+            telegram_api::MessageEntity::MessageEntityHashtag { offset, length } => {
+                entities.push(MessageEntity::new(
+                    Type::Hashtag,
+                    offset,
+                    length,
+                    Vec::new(),
+                ));
+            }
+            telegram_api::MessageEntity::MessageEntityCashtag { offset, length } => {
+                entities.push(MessageEntity::new(
+                    Type::Cashtag,
+                    offset,
+                    length,
+                    Vec::new(),
+                ));
+            }
+            telegram_api::MessageEntity::MessageEntityPhone { offset, length } => {
+                entities.push(MessageEntity::new(
+                    Type::PhoneNumber,
+                    offset,
+                    length,
+                    Vec::new(),
+                ));
+            }
+            telegram_api::MessageEntity::MessageEntityBotCommand { offset, length } => {
+                entities.push(MessageEntity::new(
+                    Type::BotCommand,
+                    offset,
+                    length,
+                    Vec::new(),
+                ));
+            }
+            telegram_api::MessageEntity::MessageEntityBankCard { offset, length } => {
+                entities.push(MessageEntity::new(
+                    Type::BankCardNumber,
+                    offset,
+                    length,
+                    Vec::new(),
+                ));
+            }
+            telegram_api::MessageEntity::MessageEntityUrl { offset, length } => {
+                entities.push(MessageEntity::new(Type::Url, offset, length, Vec::new()));
+            }
+            telegram_api::MessageEntity::MessageEntityEmail { offset, length } => {
+                entities.push(MessageEntity::new(
+                    Type::EmailAddress,
+                    offset,
+                    length,
+                    Vec::new(),
+                ));
+            }
+            telegram_api::MessageEntity::MessageEntityBold { offset, length } => {
+                entities.push(MessageEntity::new(Type::Bold, offset, length, Vec::new()));
+            }
+            telegram_api::MessageEntity::MessageEntityItalic { offset, length } => {
+                entities.push(MessageEntity::new(Type::Italic, offset, length, Vec::new()));
+            }
+            telegram_api::MessageEntity::MessageEntityUnderline { offset, length } => {
+                entities.push(MessageEntity::new(
+                    Type::Underline,
+                    offset,
+                    length,
+                    Vec::new(),
+                ));
+            }
+            telegram_api::MessageEntity::MessageEntityStrike { offset, length } => {
+                entities.push(MessageEntity::new(
+                    Type::Strikethrough,
+                    offset,
+                    length,
+                    Vec::new(),
+                ));
+            }
+            telegram_api::MessageEntity::MessageEntitySpoiler { offset, length } => {
+                entities.push(MessageEntity::new(
+                    Type::Spoiler,
+                    offset,
+                    length,
+                    Vec::new(),
+                ));
+            }
+            telegram_api::MessageEntity::MessageEntityBlockquote {
+                collapsed,
+                offset,
+                length,
+            } => {
+                let r#type = if collapsed {
+                    Type::ExpandableBlockQuote
+                } else {
+                    Type::BlockQuote
+                };
+                entities.push(MessageEntity::new(r#type, offset, length, Vec::new()));
+            }
+            telegram_api::MessageEntity::MessageEntityCode { offset, length } => {
+                entities.push(MessageEntity::new(Type::Code, offset, length, Vec::new()));
+            }
+            telegram_api::MessageEntity::MessageEntityPre {
+                offset,
+                length,
+                language,
+            } => {
+                if language.is_empty() {
+                    entities.push(MessageEntity::new(Type::Pre, offset, length, Vec::new()));
+                } else {
+                    entities.push(MessageEntity::new(Type::PreCode, offset, length, language));
+                }
+            }
+            telegram_api::MessageEntity::MessageEntityTextUrl {
+                offset,
+                length,
+                url,
+            } => {
+                let r_url = check_link(&url, false, false);
+                let Ok(url) = r_url else {
+                    continue;
+                };
+                entities.push(MessageEntity::new(Type::TextUrl, offset, length, url));
+            }
+            telegram_api::MessageEntity::MessageEntityMentionName {
+                offset,
+                length,
+                user_id,
+            } => {
+                let user_id = UserId::new(user_id);
+                if !user_id.is_valid() {
+                    continue;
+                }
+                let Some(user_manager) = user_manager else {
+                    continue;
+                };
+                if !user_manager.have_min_user(user_id) {
+                    continue;
+                }
+                entities.push(MessageEntity::with_user_id(offset, length, user_id));
+            }
+            telegram_api::MessageEntity::MessageEntityCustomEmoji {
+                offset,
+                length,
+                document_id,
+            } => {
+                entities.push(MessageEntity::with_custom_emoji_id(
+                    Type::CustomEmoji,
+                    offset,
+                    length,
+                    CustomEmojiId::new(document_id),
+                ));
+            }
+            telegram_api::MessageEntity::MessageEntityFormattedDate {
+                relative,
+                short_time,
+                long_time,
+                short_date,
+                long_date,
+                day_of_week,
+                offset,
+                length,
+                date,
+            } => {
+                let date = FormattedDate::with_formats(
+                    date,
+                    relative,
+                    short_time,
+                    long_time,
+                    short_date,
+                    long_date,
+                    day_of_week,
+                );
+                if !date.is_valid() {
+                    continue;
+                }
+                entities.push(MessageEntity::with_date(
+                    Type::FormattedDate,
+                    offset,
+                    length,
+                    date,
+                ));
+            }
+            telegram_api::MessageEntity::MessageEntityTonAddress { offset, length } => {
+                entities.push(MessageEntity::new(
+                    Type::TonAddress,
+                    offset,
+                    length,
+                    Vec::new(),
+                ));
+            }
+            telegram_api::MessageEntity::MessageEntityDiffInsert { .. }
+            | telegram_api::MessageEntity::MessageEntityDiffReplace { .. }
+            | telegram_api::MessageEntity::MessageEntityDiffDelete { .. } => {}
+            telegram_api::MessageEntity::InputMessageEntityMentionName { .. } => {
+                // Upstream asserts UNREACHABLE() here.
+            }
+        }
+    }
+    entities
 }
 
 // Ported from td/telegram/MessageEntity.cpp,
@@ -1379,6 +1702,38 @@ pub(crate) fn fix_formatted_text(
     Ok(())
 }
 
+// Ported from td/telegram/MessageEntity.cpp, get_message_text().
+pub(crate) fn get_message_text(
+    user_manager: Option<&UserManager>,
+    mut message_text: Vec<u8>,
+    server_entities: Vec<telegram_api::MessageEntity>,
+    skip_new_entities: bool,
+    skip_media_timestamps: bool,
+) -> FormattedText {
+    let mut entities = get_message_entities_from_server(user_manager, server_entities);
+    let status = fix_formatted_text(
+        &mut message_text,
+        &mut entities,
+        true,
+        false,
+        skip_new_entities,
+        true,
+        skip_media_timestamps,
+        false,
+        None,
+    );
+    if status.is_err() {
+        if !clean_input_string(&mut message_text) {
+            message_text.clear();
+        }
+        entities = find_entities(&message_text, false, skip_media_timestamps);
+    }
+    FormattedText {
+        text: message_text,
+        entities,
+    }
+}
+
 // Ported from td/telegram/MessageEntity.cpp,
 // get_formatted_text(const Td *td, DialogId dialog_id,
 //     td_api::object_ptr<td_api::formattedText> &&text), for a bot.
@@ -1436,6 +1791,182 @@ pub(crate) fn get_formatted_text(
 // for a bot.
 fn need_always_skip_bot_commands(dialog_id: DialogId) -> bool {
     !dialog_id.is_valid()
+}
+
+// Ported from td/telegram/MessageEntity.cpp,
+// get_input_message_entities(const UserManager *user_manager,
+//     const vector<MessageEntity> &entities).
+pub(crate) fn get_input_message_entities(
+    user_manager: &UserManager,
+    entities: &[MessageEntity],
+) -> Vec<telegram_api::MessageEntity> {
+    let mut result = Vec::new();
+    let mut splittable_entities = Vec::new();
+    const MAX_USER_ENTITY_COUNT: usize = 100; // server-side limit
+    let mut user_entity_count: usize = 0;
+    for entity in entities {
+        if !is_user_entity(entity.r#type) {
+            continue;
+        }
+        if is_splittable_entity(entity.r#type) {
+            splittable_entities.push(entity.clone());
+            continue;
+        }
+        if entity.r#type == Type::CustomEmoji {
+            result.push(telegram_api::MessageEntity::MessageEntityCustomEmoji {
+                offset: entity.offset,
+                length: entity.length,
+                document_id: entity.custom_emoji_id.get(),
+            });
+            continue;
+        }
+        if user_entity_count >= MAX_USER_ENTITY_COUNT {
+            continue;
+        }
+        user_entity_count = user_entity_count.wrapping_add(1);
+        match entity.r#type {
+            Type::BlockQuote => {
+                result.push(telegram_api::MessageEntity::MessageEntityBlockquote {
+                    collapsed: false,
+                    offset: entity.offset,
+                    length: entity.length,
+                });
+            }
+            Type::Code => {
+                result.push(telegram_api::MessageEntity::MessageEntityCode {
+                    offset: entity.offset,
+                    length: entity.length,
+                });
+            }
+            Type::Pre => {
+                result.push(telegram_api::MessageEntity::MessageEntityPre {
+                    offset: entity.offset,
+                    length: entity.length,
+                    language: Vec::new(),
+                });
+            }
+            Type::PreCode => {
+                result.push(telegram_api::MessageEntity::MessageEntityPre {
+                    offset: entity.offset,
+                    length: entity.length,
+                    language: entity.argument.clone(),
+                });
+            }
+            Type::TextUrl => {
+                result.push(telegram_api::MessageEntity::MessageEntityTextUrl {
+                    offset: entity.offset,
+                    length: entity.length,
+                    url: entity.argument.clone(),
+                });
+            }
+            Type::MentionName => {
+                // Upstream asserts CHECK(user_manager != nullptr) here.
+                let input_user = user_manager.get_input_user_force(entity.user_id);
+                result.push(telegram_api::MessageEntity::InputMessageEntityMentionName {
+                    offset: entity.offset,
+                    length: entity.length,
+                    user_id: input_user,
+                });
+            }
+            Type::ExpandableBlockQuote => {
+                result.push(telegram_api::MessageEntity::MessageEntityBlockquote {
+                    collapsed: true,
+                    offset: entity.offset,
+                    length: entity.length,
+                });
+            }
+            Type::FormattedDate => {
+                result.push(
+                    entity
+                        .date
+                        .get_input_message_entity_formatted_date(entity.offset, entity.length),
+                );
+            }
+            Type::Mention
+            | Type::Hashtag
+            | Type::BotCommand
+            | Type::Url
+            | Type::EmailAddress
+            | Type::Bold
+            | Type::Italic
+            | Type::Cashtag
+            | Type::PhoneNumber
+            | Type::Underline
+            | Type::Strikethrough
+            | Type::BankCardNumber
+            | Type::MediaTimestamp
+            | Type::Spoiler
+            | Type::CustomEmoji
+            | Type::TonAddress
+            | Type::Size => {
+                // Upstream asserts UNREACHABLE() here.
+            }
+        }
+    }
+    split_entities(&mut splittable_entities, &[]);
+    for entity in &splittable_entities {
+        if user_entity_count >= MAX_USER_ENTITY_COUNT {
+            break;
+        }
+        user_entity_count = user_entity_count.wrapping_add(1);
+
+        match entity.r#type {
+            Type::Bold => {
+                result.push(telegram_api::MessageEntity::MessageEntityBold {
+                    offset: entity.offset,
+                    length: entity.length,
+                });
+            }
+            Type::Italic => {
+                result.push(telegram_api::MessageEntity::MessageEntityItalic {
+                    offset: entity.offset,
+                    length: entity.length,
+                });
+            }
+            Type::Underline => {
+                result.push(telegram_api::MessageEntity::MessageEntityUnderline {
+                    offset: entity.offset,
+                    length: entity.length,
+                });
+            }
+            Type::Strikethrough => {
+                result.push(telegram_api::MessageEntity::MessageEntityStrike {
+                    offset: entity.offset,
+                    length: entity.length,
+                });
+            }
+            Type::Spoiler => {
+                result.push(telegram_api::MessageEntity::MessageEntitySpoiler {
+                    offset: entity.offset,
+                    length: entity.length,
+                });
+            }
+            Type::Mention
+            | Type::Hashtag
+            | Type::BotCommand
+            | Type::Url
+            | Type::EmailAddress
+            | Type::Code
+            | Type::Pre
+            | Type::PreCode
+            | Type::TextUrl
+            | Type::MentionName
+            | Type::Cashtag
+            | Type::PhoneNumber
+            | Type::BlockQuote
+            | Type::BankCardNumber
+            | Type::MediaTimestamp
+            | Type::CustomEmoji
+            | Type::ExpandableBlockQuote
+            | Type::FormattedDate
+            | Type::TonAddress
+            | Type::Size => {
+                // Upstream asserts UNREACHABLE() here.
+            }
+        }
+    }
+
+    result
 }
 
 #[cfg(test)]

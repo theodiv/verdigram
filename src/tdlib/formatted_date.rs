@@ -6,6 +6,7 @@
 // Version 1.0; see LICENSE-BOOST.
 
 use crate::tdlib::td_api::{DateTimeFormattingType, DateTimePartPrecision};
+use crate::tdlib::telegram_api;
 use crate::tdutils::status::{Result, Status};
 
 // Ported from td/telegram/FormattedDate.h, FormattedDate::DateFlags.
@@ -29,6 +30,44 @@ impl FormattedDate {
     // Ported from td/telegram/FormattedDate.h, FormattedDate::is_valid().
     pub(crate) fn is_valid(&self) -> bool {
         self.date > 0
+    }
+
+    // Ported from td/telegram/FormattedDate.h, FormattedDate::get_date().
+    pub(crate) fn get_date(&self) -> i32 {
+        self.date
+    }
+
+    // Ported from td/telegram/FormattedDate.cpp,
+    // FormattedDate::FormattedDate(int32 date, bool relative, bool short_time,
+    //     bool long_time, bool short_date, bool long_date, bool day_of_week).
+    pub(crate) fn with_formats(
+        date: i32,
+        relative: bool,
+        short_time: bool,
+        long_time: bool,
+        short_date: bool,
+        long_date: bool,
+        day_of_week: bool,
+    ) -> Self {
+        let mut date_flags = 0;
+        if relative {
+            date_flags = DateFlags::Relative as i32;
+        } else {
+            if short_time {
+                date_flags |= DateFlags::ShortTime as i32;
+            } else if long_time {
+                date_flags |= DateFlags::LongTime as i32;
+            }
+            if short_date {
+                date_flags |= DateFlags::ShortDate as i32;
+            } else if long_date {
+                date_flags |= DateFlags::LongDate as i32;
+            }
+            if day_of_week {
+                date_flags |= DateFlags::DayOfWeek as i32;
+            }
+        }
+        Self { date, date_flags }
     }
 
     // Ported from td/telegram/FormattedDate.cpp,
@@ -89,6 +128,58 @@ impl FormattedDate {
 
         Ok(Self { date, date_flags })
     }
+
+    // Ported from td/telegram/FormattedDate.cpp,
+    // FormattedDate::get_date_time_formatting_type_object().
+    pub(crate) fn get_date_time_formatting_type_object(&self) -> Option<DateTimeFormattingType> {
+        if self.date_flags == 0 {
+            return None;
+        }
+        if (self.date_flags & DateFlags::Relative as i32) != 0 {
+            return Some(DateTimeFormattingType::DateTimeFormattingTypeRelative);
+        }
+        let time_precision = if (self.date_flags & DateFlags::ShortTime as i32) != 0 {
+            DateTimePartPrecision::DateTimePartPrecisionShort
+        } else if (self.date_flags & DateFlags::LongTime as i32) != 0 {
+            DateTimePartPrecision::DateTimePartPrecisionLong
+        } else {
+            DateTimePartPrecision::DateTimePartPrecisionNone
+        };
+
+        let date_precision = if (self.date_flags & DateFlags::ShortDate as i32) != 0 {
+            DateTimePartPrecision::DateTimePartPrecisionShort
+        } else if (self.date_flags & DateFlags::LongDate as i32) != 0 {
+            DateTimePartPrecision::DateTimePartPrecisionLong
+        } else {
+            DateTimePartPrecision::DateTimePartPrecisionNone
+        };
+        let show_day_of_week = (self.date_flags & DateFlags::DayOfWeek as i32) != 0;
+        Some(DateTimeFormattingType::DateTimeFormattingTypeAbsolute {
+            time_precision: Some(time_precision),
+            date_precision: Some(date_precision),
+            show_day_of_week,
+        })
+    }
+
+    // Ported from td/telegram/FormattedDate.cpp,
+    // FormattedDate::get_input_message_entity_formatted_date().
+    pub(crate) fn get_input_message_entity_formatted_date(
+        &self,
+        offset: i32,
+        length: i32,
+    ) -> telegram_api::MessageEntity {
+        telegram_api::MessageEntity::MessageEntityFormattedDate {
+            relative: (self.date_flags & DateFlags::Relative as i32) != 0,
+            short_time: (self.date_flags & DateFlags::ShortTime as i32) != 0,
+            long_time: (self.date_flags & DateFlags::LongTime as i32) != 0,
+            short_date: (self.date_flags & DateFlags::ShortDate as i32) != 0,
+            long_date: (self.date_flags & DateFlags::LongDate as i32) != 0,
+            day_of_week: (self.date_flags & DateFlags::DayOfWeek as i32) != 0,
+            offset,
+            length,
+            date: self.date,
+        }
+    }
 }
 
 // Ported from td/telegram/FormattedDate.cpp,
@@ -98,3 +189,6 @@ impl PartialEq for FormattedDate {
         self.date == other.date && self.date_flags == other.date_flags
     }
 }
+
+#[cfg(test)]
+mod tests;

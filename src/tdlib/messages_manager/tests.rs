@@ -1,7 +1,7 @@
 use super::*;
 
 use crate::tdlib::message_content::MessageContent;
-use crate::tdlib::message_entity::{MessageEntity, Type};
+use crate::tdlib::message_entity::{FormattedText, MessageEntity, Type};
 use crate::tdlib::option_manager::OptionManager;
 use crate::tdlib::user_id::UserId;
 use crate::tdlib::user_manager::UserManager;
@@ -29,6 +29,59 @@ fn input_message_text(
             entities,
         }),
     })
+}
+
+fn message(text: &[u8], entities: Vec<MessageEntity>) -> Message {
+    Message::new(MessageContent::MessageText(MessageText {
+        text: FormattedText {
+            text: text.to_vec(),
+            entities,
+        },
+    }))
+}
+
+#[test]
+fn on_update_sent_text_message_reads_the_text_back_with_the_servers_entities() {
+    let mut m = message(b"ab", vec![]);
+    on_update_sent_text_message(
+        &td(),
+        &mut m,
+        vec![telegram_api::MessageEntity::MessageEntityBold {
+            offset: 0,
+            length: 1,
+        }],
+    );
+    let text = get_message_content_text(&m.content);
+    assert_eq!(
+        (text.text.as_slice(), text.entities.as_slice()),
+        (
+            b"ab".as_slice(),
+            [MessageEntity::new(Type::Bold, 0, 1, Vec::new())].as_slice()
+        )
+    );
+}
+
+#[test]
+fn get_message_object_keeps_the_bot_commands_of_a_bots_text() {
+    let m = message(
+        b"/start",
+        vec![MessageEntity::new(Type::BotCommand, 0, 6, Vec::new())],
+    );
+    assert_eq!(
+        get_message_object(&td(), &m),
+        td_api::Message {
+            content: Some(td_api::MessageContent::MessageText {
+                text: Some(td_api::FormattedText {
+                    text: b"/start".to_vec(),
+                    entities: vec![Some(td_api::TextEntity {
+                        offset: 0,
+                        length: 6,
+                        r#type: Some(td_api::TextEntityType::TextEntityTypeBotCommand),
+                    })],
+                }),
+            }),
+        }
+    );
 }
 
 #[test]
@@ -95,4 +148,9 @@ fn process_input_message_content_refuses_with_the_pinned_codes_message() {
             .expect_err(case);
         assert_eq!((status.code(), status.message()), (400, message), "{case}");
     }
+}
+
+#[test]
+fn a_bots_message_admits_no_media_timestamp() {
+    assert_eq!(get_message_max_media_timestamp(&message(b"a", vec![])), -1);
 }

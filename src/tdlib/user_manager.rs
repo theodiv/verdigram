@@ -22,6 +22,12 @@ impl UserManager {
         self.my_id
     }
 
+    // Ported from td/telegram/UserManager.cpp, UserManager::have_min_user(),
+    // for a bot that knows no user.
+    pub(crate) fn have_min_user(&self, _user_id: UserId) -> bool {
+        false
+    }
+
     // Ported from td/telegram/UserManager.cpp, UserManager::get_input_user(),
     // for a bot that knows no user.
     pub(crate) fn get_input_user(&self, user_id: UserId) -> Result<InputUser> {
@@ -36,6 +42,27 @@ impl UserManager {
             });
         }
         Err(Status::error(400, "User not found"))
+    }
+
+    // Ported from td/telegram/UserManager.cpp,
+    // UserManager::get_input_user_force().
+    pub(crate) fn get_input_user_force(&self, user_id: UserId) -> InputUser {
+        let r_input_user = self.get_input_user(user_id);
+        let Ok(input_user) = r_input_user else {
+            // Upstream asserts CHECK(user_id.is_valid()) here.
+            return InputUser::InputUser {
+                user_id: user_id.get(),
+                access_hash: 0,
+            };
+        };
+        input_user
+    }
+
+    // Ported from td/telegram/UserManager.cpp,
+    // UserManager::get_user_id_object(), without what it sends for a user it
+    // knows nothing about.
+    pub(crate) fn get_user_id_object(&self, user_id: UserId) -> i64 {
+        user_id.get()
     }
 }
 

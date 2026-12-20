@@ -6,6 +6,7 @@
 // Version 1.0; see LICENSE-BOOST.
 
 // Ported from td/generate/scheme/td_api.tl, textEntity.
+#[cfg_attr(test, derive(Debug, PartialEq))]
 pub(crate) struct TextEntity {
     pub(crate) offset: i32,
     pub(crate) length: i32,
@@ -13,9 +14,23 @@ pub(crate) struct TextEntity {
 }
 
 // Ported from td/generate/scheme/td_api.tl, formattedText.
+#[cfg_attr(test, derive(Debug, PartialEq))]
 pub(crate) struct FormattedText {
     pub(crate) text: Vec<u8>,
     pub(crate) entities: Vec<Option<TextEntity>>,
+}
+
+// Ported from td/generate/scheme/td_api.tl, message, with its content alone.
+#[cfg_attr(test, derive(Debug, PartialEq))]
+pub(crate) struct Message {
+    pub(crate) content: Option<MessageContent>,
+}
+
+// Ported from td/generate/scheme/td_api.tl, MessageContent, with messageText
+// alone, without its link preview and their options, which no verdict reads.
+#[cfg_attr(test, derive(Debug, PartialEq))]
+pub(crate) enum MessageContent {
+    MessageText { text: Option<FormattedText> },
 }
 
 // Ported from td/generate/scheme/td_api.tl, DateTimePartPrecision.
@@ -23,6 +38,7 @@ pub(crate) struct FormattedText {
     clippy::enum_variant_names,
     reason = "each variant keeps the name of its TL constructor"
 )]
+#[cfg_attr(test, derive(Debug, PartialEq))]
 pub(crate) enum DateTimePartPrecision {
     DateTimePartPrecisionNone,
     DateTimePartPrecisionShort,
@@ -30,6 +46,7 @@ pub(crate) enum DateTimePartPrecision {
 }
 
 // Ported from td/generate/scheme/td_api.tl, DateTimeFormattingType.
+#[cfg_attr(test, derive(Debug, PartialEq))]
 pub(crate) enum DateTimeFormattingType {
     DateTimeFormattingTypeRelative,
     DateTimeFormattingTypeAbsolute {
@@ -44,6 +61,7 @@ pub(crate) enum DateTimeFormattingType {
     clippy::enum_variant_names,
     reason = "each variant keeps the name of its TL constructor"
 )]
+#[cfg_attr(test, derive(Debug, PartialEq))]
 pub(crate) enum TextEntityType {
     TextEntityTypeMention,
     TextEntityTypeHashtag,
