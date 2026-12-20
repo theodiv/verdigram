@@ -15,7 +15,7 @@ use crate::tdutils::strings::trim;
 use crate::tdutils::utf8::{check_utf8, is_utf8_character_first_code_unit, utf8_truncate};
 
 // Ported from td/telegram/misc.cpp, replace_offending_characters().
-fn replace_offending_characters(str: &mut [u8]) {
+pub(crate) fn replace_offending_characters(str: &mut [u8]) {
     // "(\xe2\x80\x8f|\xe2\x80\x8e){N}(\xe2\x80\x8f|\xe2\x80\x8e)" ->
     // "(\xe2\x80\x8c){N}$2"
     let mut pos: usize = 0;
@@ -241,7 +241,7 @@ pub(crate) fn strip_empty_characters(
 }
 
 // Ported from td/telegram/misc.cpp, is_empty_string().
-fn is_empty_string(str: &[u8]) -> bool {
+pub(crate) fn is_empty_string(str: &[u8]) -> bool {
     strip_empty_characters(str.to_vec(), str.len(), false).is_empty()
 }
 

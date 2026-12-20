@@ -20,7 +20,7 @@ Options:
       --help     Print help
       --version  Print version";
 
-/// The program's exit codes, named after `sysexits.h` where one fits.
+/// The program's exit codes.
 enum Exit {
     /// The program did what its arguments asked.
     Ok = 0,
