@@ -64,6 +64,207 @@ fn types_match_the_pinned_source() {
 }
 
 #[test]
+fn get_formatted_text_object_gives_each_type_its_object() {
+    let cases = vec![
+        (
+            "a mention",
+            entity(Type::Mention, 0, 1),
+            TextEntityType::TextEntityTypeMention,
+        ),
+        (
+            "a hashtag",
+            entity(Type::Hashtag, 0, 1),
+            TextEntityType::TextEntityTypeHashtag,
+        ),
+        (
+            "a bot command",
+            entity(Type::BotCommand, 0, 1),
+            TextEntityType::TextEntityTypeBotCommand,
+        ),
+        (
+            "a URL",
+            entity(Type::Url, 0, 1),
+            TextEntityType::TextEntityTypeUrl,
+        ),
+        (
+            "an email address",
+            entity(Type::EmailAddress, 0, 1),
+            TextEntityType::TextEntityTypeEmailAddress,
+        ),
+        (
+            "bold",
+            entity(Type::Bold, 0, 1),
+            TextEntityType::TextEntityTypeBold,
+        ),
+        (
+            "italic",
+            entity(Type::Italic, 0, 1),
+            TextEntityType::TextEntityTypeItalic,
+        ),
+        (
+            "underline",
+            entity(Type::Underline, 0, 1),
+            TextEntityType::TextEntityTypeUnderline,
+        ),
+        (
+            "strikethrough",
+            entity(Type::Strikethrough, 0, 1),
+            TextEntityType::TextEntityTypeStrikethrough,
+        ),
+        (
+            "a block quote",
+            entity(Type::BlockQuote, 0, 1),
+            TextEntityType::TextEntityTypeBlockQuote,
+        ),
+        (
+            "code",
+            entity(Type::Code, 0, 1),
+            TextEntityType::TextEntityTypeCode,
+        ),
+        (
+            "pre",
+            entity(Type::Pre, 0, 1),
+            TextEntityType::TextEntityTypePre,
+        ),
+        (
+            "pre with a language",
+            MessageEntity::new(Type::PreCode, 0, 1, b"rust".to_vec()),
+            TextEntityType::TextEntityTypePreCode {
+                language: b"rust".to_vec(),
+            },
+        ),
+        (
+            "a text URL",
+            MessageEntity::new(Type::TextUrl, 0, 1, b"https://example.com/".to_vec()),
+            TextEntityType::TextEntityTypeTextUrl {
+                url: b"https://example.com/".to_vec(),
+            },
+        ),
+        (
+            "a mention by ID",
+            MessageEntity::with_user_id(0, 1, UserId::new(7)),
+            TextEntityType::TextEntityTypeMentionName { user_id: 7 },
+        ),
+        (
+            "a cashtag",
+            entity(Type::Cashtag, 0, 1),
+            TextEntityType::TextEntityTypeCashtag,
+        ),
+        (
+            "a phone number",
+            entity(Type::PhoneNumber, 0, 1),
+            TextEntityType::TextEntityTypePhoneNumber,
+        ),
+        (
+            "a bank card number",
+            entity(Type::BankCardNumber, 0, 1),
+            TextEntityType::TextEntityTypeBankCardNumber,
+        ),
+        (
+            "a media timestamp",
+            MessageEntity::with_media_timestamp(Type::MediaTimestamp, 0, 1, 30),
+            TextEntityType::TextEntityTypeMediaTimestamp {
+                media_timestamp: 30,
+            },
+        ),
+        (
+            "a spoiler",
+            entity(Type::Spoiler, 0, 1),
+            TextEntityType::TextEntityTypeSpoiler,
+        ),
+        (
+            "a custom emoji",
+            MessageEntity::with_custom_emoji_id(Type::CustomEmoji, 0, 1, CustomEmojiId::new(5)),
+            TextEntityType::TextEntityTypeCustomEmoji { custom_emoji_id: 5 },
+        ),
+        (
+            "an expandable block quote",
+            entity(Type::ExpandableBlockQuote, 0, 1),
+            TextEntityType::TextEntityTypeExpandableBlockQuote,
+        ),
+        (
+            "a date",
+            MessageEntity::with_date(Type::FormattedDate, 0, 1, FormattedDate::new(12345, 1)),
+            TextEntityType::TextEntityTypeDateTime {
+                unix_time: 12345,
+                formatting_type: Some(
+                    td_api::DateTimeFormattingType::DateTimeFormattingTypeRelative,
+                ),
+            },
+        ),
+        (
+            "a TON address",
+            entity(Type::TonAddress, 0, 1),
+            TextEntityType::TextEntityTypeTonAddress,
+        ),
+    ];
+    for (case, entity, r#type) in cases {
+        let text = FormattedText {
+            text: b"a".to_vec(),
+            entities: vec![entity],
+        };
+        assert_eq!(
+            get_formatted_text_object(Some(&user_manager()), &text, false, i32::MAX),
+            td_api::FormattedText {
+                text: b"a".to_vec(),
+                entities: vec![text_entity(r#type)],
+            },
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn get_formatted_text_object_gives_a_mentions_user_without_a_user_manager() {
+    let text = FormattedText {
+        text: b"a".to_vec(),
+        entities: vec![MessageEntity::with_user_id(0, 1, UserId::new(7))],
+    };
+    assert_eq!(
+        get_formatted_text_object(None, &text, false, i32::MAX).entities,
+        [text_entity(TextEntityType::TextEntityTypeMentionName {
+            user_id: 7
+        })]
+    );
+}
+
+#[test]
+fn get_formatted_text_object_skips_bot_commands_where_asked_and_media_timestamps_past_its_bound() {
+    let text = FormattedText {
+        text: b"/start 0:30".to_vec(),
+        entities: vec![
+            entity(Type::BotCommand, 0, 6),
+            MessageEntity::with_media_timestamp(Type::MediaTimestamp, 7, 4, 30),
+        ],
+    };
+    let cases: &[(&str, bool, i32, &[Type])] = &[
+        (
+            "neither skipped",
+            false,
+            30,
+            &[Type::BotCommand, Type::MediaTimestamp],
+        ),
+        ("bot commands skipped", true, 30, &[Type::MediaTimestamp]),
+        ("a timestamp past the bound", false, 29, &[Type::BotCommand]),
+        ("no bound", false, -1, &[Type::BotCommand]),
+    ];
+    for (case, skip_bot_commands, max_media_timestamp, kept) in cases {
+        let expected: Vec<_> = text
+            .entities
+            .iter()
+            .filter(|entity| kept.contains(&entity.r#type))
+            .map(|entity| Some(entity.get_text_entity_object(None)))
+            .collect();
+        assert_eq!(
+            get_formatted_text_object(None, &text, *skip_bot_commands, *max_media_timestamp)
+                .entities,
+            expected,
+            "{case}"
+        );
+    }
+}
+
+#[test]
 fn remove_empty_entities_drops_each_entity_without_what_its_type_needs() {
     let text_url = |argument: &[u8]| MessageEntity::new(Type::TextUrl, 0, 1, argument.to_vec());
     let mention = |user_id| MessageEntity {
@@ -707,6 +908,338 @@ fn get_message_entities_refuses_with_the_pinned_codes_message() {
 }
 
 #[test]
+fn get_message_entities_from_server_converts_each_entity_a_bot_can_receive() {
+    let cases = vec![
+        (
+            "a mention",
+            telegram_api::MessageEntity::MessageEntityMention {
+                offset: 0,
+                length: 1,
+            },
+            entity(Type::Mention, 0, 1),
+        ),
+        (
+            "a hashtag",
+            telegram_api::MessageEntity::MessageEntityHashtag {
+                offset: 0,
+                length: 1,
+            },
+            entity(Type::Hashtag, 0, 1),
+        ),
+        (
+            "a cashtag",
+            telegram_api::MessageEntity::MessageEntityCashtag {
+                offset: 0,
+                length: 1,
+            },
+            entity(Type::Cashtag, 0, 1),
+        ),
+        (
+            "a phone number",
+            telegram_api::MessageEntity::MessageEntityPhone {
+                offset: 0,
+                length: 1,
+            },
+            entity(Type::PhoneNumber, 0, 1),
+        ),
+        (
+            "a bot command",
+            telegram_api::MessageEntity::MessageEntityBotCommand {
+                offset: 0,
+                length: 1,
+            },
+            entity(Type::BotCommand, 0, 1),
+        ),
+        (
+            "a bank card number",
+            telegram_api::MessageEntity::MessageEntityBankCard {
+                offset: 0,
+                length: 1,
+            },
+            entity(Type::BankCardNumber, 0, 1),
+        ),
+        (
+            "a URL",
+            telegram_api::MessageEntity::MessageEntityUrl {
+                offset: 0,
+                length: 1,
+            },
+            entity(Type::Url, 0, 1),
+        ),
+        (
+            "an email address",
+            telegram_api::MessageEntity::MessageEntityEmail {
+                offset: 0,
+                length: 1,
+            },
+            entity(Type::EmailAddress, 0, 1),
+        ),
+        (
+            "bold",
+            telegram_api::MessageEntity::MessageEntityBold {
+                offset: 0,
+                length: 1,
+            },
+            entity(Type::Bold, 0, 1),
+        ),
+        (
+            "italic",
+            telegram_api::MessageEntity::MessageEntityItalic {
+                offset: 0,
+                length: 1,
+            },
+            entity(Type::Italic, 0, 1),
+        ),
+        (
+            "underline",
+            telegram_api::MessageEntity::MessageEntityUnderline {
+                offset: 0,
+                length: 1,
+            },
+            entity(Type::Underline, 0, 1),
+        ),
+        (
+            "strikethrough",
+            telegram_api::MessageEntity::MessageEntityStrike {
+                offset: 0,
+                length: 1,
+            },
+            entity(Type::Strikethrough, 0, 1),
+        ),
+        (
+            "a spoiler",
+            telegram_api::MessageEntity::MessageEntitySpoiler {
+                offset: 0,
+                length: 1,
+            },
+            entity(Type::Spoiler, 0, 1),
+        ),
+        (
+            "a block quote",
+            telegram_api::MessageEntity::MessageEntityBlockquote {
+                collapsed: false,
+                offset: 0,
+                length: 1,
+            },
+            entity(Type::BlockQuote, 0, 1),
+        ),
+        (
+            "an expandable block quote",
+            telegram_api::MessageEntity::MessageEntityBlockquote {
+                collapsed: true,
+                offset: 0,
+                length: 1,
+            },
+            entity(Type::ExpandableBlockQuote, 0, 1),
+        ),
+        (
+            "code",
+            telegram_api::MessageEntity::MessageEntityCode {
+                offset: 0,
+                length: 1,
+            },
+            entity(Type::Code, 0, 1),
+        ),
+        (
+            "pre",
+            telegram_api::MessageEntity::MessageEntityPre {
+                offset: 0,
+                length: 1,
+                language: Vec::new(),
+            },
+            entity(Type::Pre, 0, 1),
+        ),
+        (
+            "pre with a language",
+            telegram_api::MessageEntity::MessageEntityPre {
+                offset: 0,
+                length: 1,
+                language: b"rust".to_vec(),
+            },
+            MessageEntity::new(Type::PreCode, 0, 1, b"rust".to_vec()),
+        ),
+        (
+            "a text URL, checked",
+            telegram_api::MessageEntity::MessageEntityTextUrl {
+                offset: 0,
+                length: 1,
+                url: b"https://example.com".to_vec(),
+            },
+            MessageEntity::new(Type::TextUrl, 0, 1, b"https://example.com/".to_vec()),
+        ),
+        (
+            "a custom emoji",
+            telegram_api::MessageEntity::MessageEntityCustomEmoji {
+                offset: 0,
+                length: 1,
+                document_id: 5,
+            },
+            MessageEntity::with_custom_emoji_id(Type::CustomEmoji, 0, 1, CustomEmojiId::new(5)),
+        ),
+        (
+            "a date",
+            telegram_api::MessageEntity::MessageEntityFormattedDate {
+                relative: false,
+                short_time: true,
+                long_time: false,
+                short_date: false,
+                long_date: true,
+                day_of_week: false,
+                offset: 0,
+                length: 1,
+                date: 12345,
+            },
+            MessageEntity::with_date(Type::FormattedDate, 0, 1, FormattedDate::new(12345, 18)),
+        ),
+        (
+            "a TON address",
+            telegram_api::MessageEntity::MessageEntityTonAddress {
+                offset: 0,
+                length: 1,
+            },
+            entity(Type::TonAddress, 0, 1),
+        ),
+    ];
+    for (case, server_entity, expected) in cases {
+        let entities = get_message_entities_from_server(Some(&user_manager()), vec![server_entity]);
+        assert_eq!(entities, [expected], "{case}");
+    }
+}
+
+#[test]
+fn get_message_entities_from_server_drops_each_entity_it_cannot_take() {
+    let cases = vec![
+        (
+            "an unknown entity",
+            telegram_api::MessageEntity::MessageEntityUnknown {
+                offset: 0,
+                length: 1,
+            },
+        ),
+        (
+            "a text URL that fails its check",
+            telegram_api::MessageEntity::MessageEntityTextUrl {
+                offset: 0,
+                length: 1,
+                url: b"sftp://google.com".to_vec(),
+            },
+        ),
+        (
+            "a mention of an invalid user",
+            telegram_api::MessageEntity::MessageEntityMentionName {
+                offset: 0,
+                length: 1,
+                user_id: 0,
+            },
+        ),
+        (
+            "a mention of a user the bot does not know",
+            telegram_api::MessageEntity::MessageEntityMentionName {
+                offset: 0,
+                length: 1,
+                user_id: 7,
+            },
+        ),
+        (
+            "a date that is not valid",
+            telegram_api::MessageEntity::MessageEntityFormattedDate {
+                relative: true,
+                short_time: false,
+                long_time: false,
+                short_date: false,
+                long_date: false,
+                day_of_week: false,
+                offset: 0,
+                length: 1,
+                date: 0,
+            },
+        ),
+        (
+            "an insertion of a diff",
+            telegram_api::MessageEntity::MessageEntityDiffInsert {
+                offset: 0,
+                length: 1,
+            },
+        ),
+        (
+            "a replacement of a diff",
+            telegram_api::MessageEntity::MessageEntityDiffReplace {
+                offset: 0,
+                length: 1,
+                old_text: b"b".to_vec(),
+            },
+        ),
+        (
+            "a deletion of a diff",
+            telegram_api::MessageEntity::MessageEntityDiffDelete {
+                offset: 0,
+                length: 1,
+            },
+        ),
+    ];
+    for (case, server_entity) in cases {
+        let entities = get_message_entities_from_server(Some(&user_manager()), vec![server_entity]);
+        assert_eq!(entities, [], "{case}");
+    }
+}
+
+#[test]
+fn get_message_entities_from_server_drops_a_mention_by_id_without_a_user_manager() {
+    let server_entity = telegram_api::MessageEntity::MessageEntityMentionName {
+        offset: 0,
+        length: 1,
+        user_id: 7,
+    };
+    assert_eq!(
+        get_message_entities_from_server(None, vec![server_entity]),
+        []
+    );
+}
+
+#[test]
+fn get_message_text_fixes_the_text_with_the_servers_entities() {
+    let text = get_message_text(
+        Some(&user_manager()),
+        b"  ab  ".to_vec(),
+        vec![telegram_api::MessageEntity::MessageEntityBold {
+            offset: 2,
+            length: 2,
+        }],
+        true,
+        true,
+    );
+    assert_eq!(
+        (text.text.as_slice(), text.entities.as_slice()),
+        (b"ab".as_slice(), [entity(Type::Bold, 0, 2)].as_slice())
+    );
+}
+
+#[test]
+fn get_message_text_cleans_a_text_it_cannot_fix_and_finds_no_entities() {
+    let cases: &[(&str, &[u8], &[u8])] = &[
+        ("a text and a broken entity", b"ab", b"ab"),
+        ("invalid UTF-8, which cleaning empties", b"\xff", b""),
+    ];
+    for (case, message_text, expected) in cases {
+        let text = get_message_text(
+            Some(&user_manager()),
+            message_text.to_vec(),
+            vec![telegram_api::MessageEntity::MessageEntityBold {
+                offset: -1,
+                length: 1,
+            }],
+            true,
+            true,
+        );
+        assert_eq!(
+            (text.text.as_slice(), text.entities.as_slice()),
+            (*expected, [].as_slice()),
+            "{case}"
+        );
+    }
+}
+
+#[test]
 fn get_formatted_text_trims_unless_asked_not_to_and_counts_the_trimmed_start() {
     let td = Td {
         option_manager: OptionManager,
@@ -730,4 +1263,288 @@ fn get_formatted_text_trims_unless_asked_not_to_and_counts_the_trimmed_start() {
 
     let kept = get_formatted_text(&td, dialog_id, text(), false, true, None).expect("a text");
     assert_eq!(kept.text, b"  ab  ");
+}
+
+#[test]
+fn get_input_message_entities_encodes_each_type_a_bot_sets() {
+    let cases = vec![
+        (
+            "bold",
+            entity(Type::Bold, 0, 1),
+            telegram_api::MessageEntity::MessageEntityBold {
+                offset: 0,
+                length: 1,
+            },
+        ),
+        (
+            "italic",
+            entity(Type::Italic, 0, 1),
+            telegram_api::MessageEntity::MessageEntityItalic {
+                offset: 0,
+                length: 1,
+            },
+        ),
+        (
+            "underline",
+            entity(Type::Underline, 0, 1),
+            telegram_api::MessageEntity::MessageEntityUnderline {
+                offset: 0,
+                length: 1,
+            },
+        ),
+        (
+            "strikethrough",
+            entity(Type::Strikethrough, 0, 1),
+            telegram_api::MessageEntity::MessageEntityStrike {
+                offset: 0,
+                length: 1,
+            },
+        ),
+        (
+            "a spoiler",
+            entity(Type::Spoiler, 0, 1),
+            telegram_api::MessageEntity::MessageEntitySpoiler {
+                offset: 0,
+                length: 1,
+            },
+        ),
+        (
+            "a block quote",
+            entity(Type::BlockQuote, 0, 1),
+            telegram_api::MessageEntity::MessageEntityBlockquote {
+                collapsed: false,
+                offset: 0,
+                length: 1,
+            },
+        ),
+        (
+            "an expandable block quote",
+            entity(Type::ExpandableBlockQuote, 0, 1),
+            telegram_api::MessageEntity::MessageEntityBlockquote {
+                collapsed: true,
+                offset: 0,
+                length: 1,
+            },
+        ),
+        (
+            "code",
+            entity(Type::Code, 0, 1),
+            telegram_api::MessageEntity::MessageEntityCode {
+                offset: 0,
+                length: 1,
+            },
+        ),
+        (
+            "pre",
+            entity(Type::Pre, 0, 1),
+            telegram_api::MessageEntity::MessageEntityPre {
+                offset: 0,
+                length: 1,
+                language: Vec::new(),
+            },
+        ),
+        (
+            "pre with a language",
+            MessageEntity::new(Type::PreCode, 0, 1, b"rust".to_vec()),
+            telegram_api::MessageEntity::MessageEntityPre {
+                offset: 0,
+                length: 1,
+                language: b"rust".to_vec(),
+            },
+        ),
+        (
+            "a text URL",
+            MessageEntity::new(Type::TextUrl, 0, 1, b"https://example.com/".to_vec()),
+            telegram_api::MessageEntity::MessageEntityTextUrl {
+                offset: 0,
+                length: 1,
+                url: b"https://example.com/".to_vec(),
+            },
+        ),
+        (
+            "a mention by ID",
+            MessageEntity::with_user_id(0, 1, UserId::new(7)),
+            telegram_api::MessageEntity::InputMessageEntityMentionName {
+                offset: 0,
+                length: 1,
+                user_id: telegram_api::InputUser::InputUser {
+                    user_id: 7,
+                    access_hash: 0,
+                },
+            },
+        ),
+        (
+            "a mention of the bot itself",
+            MessageEntity::with_user_id(0, 1, UserId::new(42)),
+            telegram_api::MessageEntity::InputMessageEntityMentionName {
+                offset: 0,
+                length: 1,
+                user_id: telegram_api::InputUser::InputUserSelf,
+            },
+        ),
+        (
+            "a custom emoji",
+            MessageEntity::with_custom_emoji_id(Type::CustomEmoji, 0, 1, CustomEmojiId::new(5)),
+            telegram_api::MessageEntity::MessageEntityCustomEmoji {
+                offset: 0,
+                length: 1,
+                document_id: 5,
+            },
+        ),
+        (
+            "a date",
+            MessageEntity::with_date(Type::FormattedDate, 0, 1, FormattedDate::new(12345, 2)),
+            telegram_api::MessageEntity::MessageEntityFormattedDate {
+                relative: false,
+                short_time: true,
+                long_time: false,
+                short_date: false,
+                long_date: false,
+                day_of_week: false,
+                offset: 0,
+                length: 1,
+                date: 12345,
+            },
+        ),
+    ];
+    for (case, entity, expected) in cases {
+        assert_eq!(
+            get_input_message_entities(&user_manager(), &[entity]),
+            [expected],
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn get_input_message_entities_leaves_out_each_type_a_bot_cannot_set() {
+    let cases = vec![
+        ("a mention", entity(Type::Mention, 0, 1)),
+        ("a hashtag", entity(Type::Hashtag, 0, 1)),
+        ("a bot command", entity(Type::BotCommand, 0, 1)),
+        ("a URL", entity(Type::Url, 0, 1)),
+        ("an email address", entity(Type::EmailAddress, 0, 1)),
+        ("a cashtag", entity(Type::Cashtag, 0, 1)),
+        ("a phone number", entity(Type::PhoneNumber, 0, 1)),
+        ("a bank card number", entity(Type::BankCardNumber, 0, 1)),
+        (
+            "a media timestamp",
+            MessageEntity::with_media_timestamp(Type::MediaTimestamp, 0, 1, 30),
+        ),
+        ("a TON address", entity(Type::TonAddress, 0, 1)),
+    ];
+    for (case, entity) in cases {
+        assert_eq!(
+            get_input_message_entities(&user_manager(), &[entity]),
+            [],
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn get_input_message_entities_sends_splittable_entities_after_the_others() {
+    let entities = [entity(Type::Bold, 0, 1), entity(Type::Code, 2, 1)];
+    assert_eq!(
+        get_input_message_entities(&user_manager(), &entities),
+        [
+            telegram_api::MessageEntity::MessageEntityCode {
+                offset: 2,
+                length: 1,
+            },
+            telegram_api::MessageEntity::MessageEntityBold {
+                offset: 0,
+                length: 1,
+            },
+        ]
+    );
+}
+
+#[test]
+fn get_input_message_entities_sends_100_entities_at_most_besides_custom_emoji() {
+    let code = |index| entity(Type::Code, 2 * index, 1);
+    let bold = |index| entity(Type::Bold, 2 * index, 1);
+    let custom_emoji = |index| {
+        MessageEntity::with_custom_emoji_id(Type::CustomEmoji, 2 * index, 1, CustomEmojiId::new(5))
+    };
+    // Each case holds its name, its entities, and how many of them are sent
+    // as code, as bold, and as custom emoji.
+    let cases: Vec<(&str, Vec<MessageEntity>, [usize; 3])> = vec![
+        (
+            "101 code entities",
+            (0..101).map(code).collect(),
+            [100, 0, 0],
+        ),
+        (
+            "100 code entities and 3 custom emoji",
+            (0..100)
+                .map(code)
+                .chain((100..103).map(custom_emoji))
+                .collect(),
+            [100, 0, 3],
+        ),
+        (
+            "99 code entities and 3 bold ones, sent last",
+            (0..99).map(code).chain((99..102).map(bold)).collect(),
+            [99, 1, 0],
+        ),
+    ];
+    for (case, entities, expected) in cases {
+        let sent = get_input_message_entities(&user_manager(), &entities);
+        let count = |is_type: fn(&telegram_api::MessageEntity) -> bool| {
+            sent.iter().filter(|entity| is_type(entity)).count()
+        };
+        let counts = [
+            count(|entity| {
+                matches!(
+                    entity,
+                    telegram_api::MessageEntity::MessageEntityCode { .. }
+                )
+            }),
+            count(|entity| {
+                matches!(
+                    entity,
+                    telegram_api::MessageEntity::MessageEntityBold { .. }
+                )
+            }),
+            count(|entity| {
+                matches!(
+                    entity,
+                    telegram_api::MessageEntity::MessageEntityCustomEmoji { .. }
+                )
+            }),
+        ];
+        assert_eq!(counts, expected, "{case}");
+    }
+}
+
+#[test]
+fn a_text_reads_back_with_each_entity_a_bot_sets_but_a_mention_by_id() {
+    let entities = vec![
+        entity(Type::Bold, 0, 1),
+        entity(Type::Italic, 2, 1),
+        entity(Type::Underline, 4, 1),
+        entity(Type::Strikethrough, 6, 1),
+        entity(Type::Spoiler, 8, 1),
+        entity(Type::BlockQuote, 10, 1),
+        entity(Type::ExpandableBlockQuote, 12, 1),
+        entity(Type::Code, 14, 1),
+        entity(Type::Pre, 16, 1),
+        MessageEntity::new(Type::PreCode, 18, 1, b"rust".to_vec()),
+        MessageEntity::new(Type::TextUrl, 20, 1, b"https://example.com/".to_vec()),
+        MessageEntity::with_custom_emoji_id(Type::CustomEmoji, 22, 1, CustomEmojiId::new(5)),
+        MessageEntity::with_date(Type::FormattedDate, 24, 1, FormattedDate::new(12345, 2)),
+    ];
+    let text = b"a b c d e f g h i j k l m";
+    let read_back = get_message_text(
+        Some(&user_manager()),
+        text.to_vec(),
+        get_input_message_entities(&user_manager(), &entities),
+        true,
+        true,
+    );
+    assert_eq!(
+        (read_back.text.as_slice(), read_back.entities),
+        (text.as_slice(), entities)
+    );
 }

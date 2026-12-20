@@ -24,4 +24,9 @@ impl CustomEmojiId {
     pub(crate) fn is_valid(&self) -> bool {
         self.id != 0
     }
+
+    // Ported from td/telegram/CustomEmojiId.h, CustomEmojiId::get().
+    pub(crate) fn get(&self) -> i64 {
+        self.id
+    }
 }

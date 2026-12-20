@@ -7,7 +7,7 @@
 
 use crate::tdlib::dialog_id::DialogId;
 use crate::tdlib::input_message_text::process_input_message_text;
-use crate::tdlib::message_entity::{FormattedText, get_formatted_text};
+use crate::tdlib::message_entity::{FormattedText, get_formatted_text, get_formatted_text_object};
 use crate::tdlib::td::Td;
 use crate::tdlib::td_api;
 use crate::tdutils::status::{Result, Status};
@@ -110,4 +110,40 @@ pub(crate) fn get_input_message_content(
         return Err(Status::error(400, "Message caption is too long"));
     }
     create_input_message_content(dialog_id, input_message_content, td)
+}
+
+// Ported from td/telegram/MessageContent.cpp, get_message_content_object(), a
+// server message's text, without its link preview.
+pub(crate) fn get_message_content_object(
+    content: &MessageContent,
+    td: &Td,
+    skip_bot_commands: bool,
+    max_media_timestamp: i32,
+) -> td_api::MessageContent {
+    // Upstream asserts CHECK(content != nullptr) here.
+    match content {
+        MessageContent::MessageText(m) => {
+            // A text that can be an animated emoji stays a text, since a bot
+            // gets no animated emoji (td/telegram/StickersManager.cpp,
+            // StickersManager::get_animated_emoji_object(const string &emoji,
+            //     CustomEmojiId custom_emoji_id)).
+            td_api::MessageContent::MessageText {
+                text: Some(get_formatted_text_object(
+                    Some(&td.user_manager),
+                    &m.text,
+                    skip_bot_commands,
+                    max_media_timestamp,
+                )),
+            }
+        }
+    }
+}
+
+// Ported from td/telegram/MessageContent.cpp, get_message_content_text(), for
+// a text.
+pub(crate) fn get_message_content_text(content: &MessageContent) -> &FormattedText {
+    // Upstream asserts CHECK(content != nullptr) here.
+    match content {
+        MessageContent::MessageText(m) => &m.text,
+    }
 }
