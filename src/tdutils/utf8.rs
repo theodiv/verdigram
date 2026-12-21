@@ -170,6 +170,7 @@ pub(crate) fn utf8_utf16_length(str: &[u8]) -> usize {
 }
 
 // Ported from tdutils/td/utils/utf8.cpp, utf8_utf16_truncate().
+#[cfg(test)]
 fn utf8_utf16_truncate(str: &[u8], mut length: usize) -> &[u8] {
     for (i, &c) in str.iter().enumerate() {
         if is_utf8_character_first_code_unit(c) {
@@ -191,6 +192,7 @@ fn utf8_utf16_truncate(str: &[u8], mut length: usize) -> &[u8] {
 
 // Ported from tdutils/td/utils/utf8.cpp,
 // utf8_utf16_substr(Slice str, size_t offset).
+#[cfg(test)]
 fn utf8_utf16_substr_from(str: &[u8], offset: usize) -> &[u8] {
     if offset == 0 {
         return str;
@@ -201,6 +203,9 @@ fn utf8_utf16_substr_from(str: &[u8], offset: usize) -> &[u8] {
 
 // Ported from tdutils/td/utils/utf8.cpp,
 // utf8_utf16_substr(Slice str, size_t offset, size_t length).
+// Only the tests call it, since the port leaves out each function that does
+// upstream.
+#[cfg(test)]
 pub(crate) fn utf8_utf16_substr(str: &[u8], offset: usize, length: usize) -> &[u8] {
     utf8_utf16_truncate(utf8_utf16_substr_from(str, offset), length)
 }

@@ -26,6 +26,13 @@ pub(crate) struct HttpUrl {
     pub(crate) host: Vec<u8>,
     pub(crate) is_ipv6: bool,
     pub(crate) specified_port: i32,
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "only the tests read it, since a link check reads `specified_port`"
+        )
+    )]
     pub(crate) port: i32,
     pub(crate) query: Vec<u8>,
 }
