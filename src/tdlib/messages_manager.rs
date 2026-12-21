@@ -26,8 +26,10 @@ pub(crate) struct Message {
 
 impl Message {
     // Ported from td/telegram/MessagesManager.h, MessagesManager::Message, its
-    // member initializers, which a bot's message keeps.
+    // member initializers.
     pub(crate) fn new(content: MessageContent) -> Self {
+        // Upstream's updates of these bounds do nothing for a bot, so a bot's
+        // message keeps them.
         Self {
             max_reply_media_timestamp: -1,
             max_own_media_timestamp: -2,
@@ -87,14 +89,14 @@ pub(crate) fn get_message_object(td: &Td, m: &Message) -> td_api::Message {
 }
 
 // Ported from td/telegram/MessagesManager.cpp,
-// MessagesManager::process_input_message_content(), for a bot's text, whose
-// sending a check takes the chat's permissions to allow.
+// MessagesManager::process_input_message_content(), for a bot's text.
 pub(crate) fn process_input_message_content(
     td: &Td,
     dialog_id: DialogId,
     input_message_content: Option<td_api::InputMessageContent>,
 ) -> Result<InputMessageContent> {
-    // Upstream reads is_premium here, which only stickers read.
+    // Upstream reads is_premium here, which only stickers read, and then checks
+    // the chat's permissions, which a check takes to allow the text.
     get_input_message_content(dialog_id, input_message_content, td)
 }
 

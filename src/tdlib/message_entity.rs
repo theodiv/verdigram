@@ -141,10 +141,10 @@ impl PartialEq for MessageEntity {
     }
 }
 
+// Rust's ordering traits must agree with ==, which compares every field, so the
+// order is a method.
 impl MessageEntity {
-    // Ported from td/telegram/MessageEntity.h, MessageEntity::operator<(), as a
-    // method, since Rust's ordering traits must agree with ==, which compares
-    // every field.
+    // Ported from td/telegram/MessageEntity.h, MessageEntity::operator<().
     pub(crate) fn less(&self, other: &Self) -> bool {
         if self.offset != other.offset {
             return self.offset < other.offset;
@@ -573,18 +573,19 @@ fn remove_entities_intersecting_blockquote(
     });
 }
 
-// Ported from td/telegram/MessageEntity.cpp, find_entities(), without its
-// matchers, since the entities found in a text stay out of a verdict.
+// Ported from td/telegram/MessageEntity.cpp, find_entities(),
+// without its matchers.
 fn find_entities(
     _text: &[u8],
     _skip_bot_commands: bool,
     _skip_media_timestamps: bool,
 ) -> Vec<MessageEntity> {
+    // The entities found in a text stay out of a verdict.
     Vec::new()
 }
 
 // Ported from td/telegram/MessageEntity.cpp, find_media_timestamp_entities(),
-// without its matcher, as find_entities() is.
+// without its matcher.
 fn find_media_timestamp_entities(_text: &[u8]) -> Vec<MessageEntity> {
     Vec::new()
 }

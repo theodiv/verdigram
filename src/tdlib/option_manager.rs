@@ -8,7 +8,7 @@
 use crate::tdutils::strings::to_integer;
 
 // Ported from td/telegram/OptionManager.h, OptionManager, with the options it
-// sets by default that the paths read, the server setting none of them.
+// sets by default that the paths read.
 pub(crate) struct OptionManager;
 
 // Ported from td/telegram/OptionManager.cpp, OptionManager::OptionManager(),
@@ -50,6 +50,7 @@ impl OptionManager {
 
     // Ported from td/telegram/OptionManager.cpp, OptionManager::get_option().
     fn get_option(&self, name: &str) -> &str {
+        // The server sets none of the options the paths read.
         OPTIONS
             .iter()
             .find(|(option, _)| *option == name)

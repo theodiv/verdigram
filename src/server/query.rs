@@ -25,8 +25,8 @@ pub(crate) struct JsonQueryError {
     pub(crate) description: Vec<u8>,
 }
 
-// Ported from telegram-bot-api/Query.h, fail_query(), as the error it answers
-// with, without its parameters.
+// Ported from telegram-bot-api/Query.h, fail_query(), without its query and
+// its parameters.
 pub(crate) fn fail_query(http_status_code: i32, description: &[u8]) -> JsonQueryError {
     JsonQueryError {
         error_code: http_status_code,
