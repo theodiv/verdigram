@@ -101,6 +101,16 @@ pub enum MarkKind {
     FieldLength,
 }
 
+impl MarkKind {
+    /// Returns the kind's name, such as `field_length`, as the program's
+    /// verdict line writes it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::FieldLength => "field_length",
+        }
+    }
+}
+
 /// The party that decides what a mark concerns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DependsOn {
@@ -109,4 +119,15 @@ pub enum DependsOn {
     /// The pinned server's build: its compiler and its C library, which
     /// decide what the pinned source leaves to them.
     Build,
+}
+
+impl DependsOn {
+    /// Returns the party's name, such as `backend`, as the program's verdict
+    /// line writes it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Backend => "backend",
+            Self::Build => "build",
+        }
+    }
 }

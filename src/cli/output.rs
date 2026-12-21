@@ -1,0 +1,111 @@
+use std::fmt::Write;
+
+use verdigram::{Mark, Pin, Verdict};
+
+pub(crate) fn verdict_line(verdict: &Verdict) -> String {
+    let mut line = String::new();
+    match verdict {
+        Verdict::Accepted(accepted) => {
+            line.push_str("{\"ok\":true,\"text\":");
+            push_string(&mut line, accepted.text());
+            // A check takes neither a parse mode nor entities, and leaves out
+            // the entities the server finds in a text, so an acceptance holds
+            // none.
+            line.push_str(",\"entities\":[]");
+            push_marks(&mut line, accepted.marks());
+        }
+        Verdict::Refused(refused) => {
+            line.push_str("{\"ok\":false,\"error_code\":");
+            line.push_str(&refused.error_code().to_string());
+            line.push_str(",\"description\":");
+            push_string(&mut line, refused.description());
+            push_marks(&mut line, refused.marks());
+        }
+    }
+    line.push('}');
+    line
+}
+
+pub(crate) fn pin_line(pin: &Pin) -> String {
+    let mut line = String::new();
+    for (key, value) in [
+        ("bot_api_version", pin.bot_api_version),
+        ("bot_api_commit", pin.bot_api_commit),
+        ("tdlib_version", pin.tdlib_version),
+        ("tdlib_commit", pin.tdlib_commit),
+    ] {
+        line.push(if line.is_empty() { '{' } else { ',' });
+        push_string(&mut line, key);
+        line.push(':');
+        push_string(&mut line, value);
+    }
+    line.push('}');
+    line
+}
+
+fn push_marks(line: &mut String, marks: &[Mark]) {
+    line.push_str(",\"marks\":[");
+    for (index, mark) in marks.iter().enumerate() {
+        if index > 0 {
+            line.push(',');
+        }
+        line.push_str("{\"kind\":");
+        push_string(line, mark.kind().as_str());
+        line.push_str(",\"depends_on\":");
+        push_string(line, mark.depends_on().as_str());
+        // Each mark a check raises concerns the whole field, so it names no
+        // entity.
+        line.push_str(",\"entities\":[]}");
+    }
+    line.push(']');
+}
+
+/// Appends `text` as a JSON string, each character past ASCII a `\u` escape,
+/// as the server writes a string (tdutils/td/utils/JsonBuilder.cpp,
+/// operator<<(StringBuilder &sb, const JsonString &val)).
+fn push_string(line: &mut String, text: &str) {
+    line.push('"');
+    for c in text.chars() {
+        match c {
+            '"' => line.push_str("\\\""),
+            '\\' => line.push_str("\\\\"),
+            '\u{8}' => line.push_str("\\b"),
+            '\u{c}' => line.push_str("\\f"),
+            '\n' => line.push_str("\\n"),
+            '\r' => line.push_str("\\r"),
+            '\t' => line.push_str("\\t"),
+            '\0'..='\u{1f}' | '\u{80}'.. => {
+                for unit in c.encode_utf16(&mut [0; 2]) {
+                    // Writing to a `String` cannot fail.
+                    let _ = write!(line, "\\u{unit:04x}");
+                }
+            }
+            _ => line.push(c),
+        }
+    }
+    line.push('"');
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_string_escapes_each_control_character_as_the_server_does() {
+        // TDLib turns each of these into a space or drops it, and each
+        // description a check gives is ASCII text, so no verdict holds one.
+        for (case, text, expected) in [
+            ("a null", "\0", "\"\\u0000\""),
+            ("a start of heading", "\u{1}", "\"\\u0001\""),
+            ("a backspace", "\u{8}", "\"\\b\""),
+            ("a tab", "\t", "\"\\t\""),
+            ("a form feed", "\u{c}", "\"\\f\""),
+            ("a carriage return", "\r", "\"\\r\""),
+            ("a unit separator", "\u{1f}", "\"\\u001f\""),
+        ] {
+            let mut line = String::new();
+            push_string(&mut line, text);
+            assert_eq!(line, expected, "{case}");
+        }
+    }
+}

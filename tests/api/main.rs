@@ -101,3 +101,18 @@ fn a_text_past_4096_utf16_code_units_is_marked_as_one_telegrams_servers_may_refu
         assert_eq!(marks(&verdict), expected, "{case}");
     }
 }
+
+#[test]
+fn a_marks_kind_and_party_take_the_names_the_verdict_line_writes() {
+    for (case, name, expected) in [
+        (
+            "field_length",
+            MarkKind::FieldLength.as_str(),
+            "field_length",
+        ),
+        ("backend", DependsOn::Backend.as_str(), "backend"),
+        ("build", DependsOn::Build.as_str(), "build"),
+    ] {
+        assert_eq!(name, expected, "{case}");
+    }
+}

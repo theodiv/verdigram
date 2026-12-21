@@ -48,6 +48,8 @@ The [security policy](../SECURITY.md) covers threats, and how to report them.
   caller's formatter builds the field the check takes.
 - The rules Telegram's servers apply after the pinned server — a verdict marks
   where they may decide otherwise.
+- Entities the server finds in a text, such as URLs, mentions, and hashtags — a
+  verdict leaves them out, and the bot reads them from the sent message.
 - The server's HTTP layer — the caller passes the field as the server holds it
   once decoded.
 - User accounts, rich messages, and Bot API versions other than the pinned one —

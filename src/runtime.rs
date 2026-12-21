@@ -1,6 +1,3 @@
-//! The stand-ins for what the pinned C++ code takes from its compiler and
-//! libraries rather than from its source.
-
 use std::cmp::Ordering;
 use std::fmt;
 use std::net::Ipv6Addr;

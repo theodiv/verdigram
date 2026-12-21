@@ -21,8 +21,9 @@
 //!
 //! # Features
 //!
-//! - `cli`: the command-line program, on by default; a library caller turns
-//!   it off with `default-features = false`.
+//! - `cli`: the command-line program, with clap, which parses its arguments,
+//!   on by default; a library caller turns it off with
+//!   `default-features = false`, which leaves clap out of its build.
 
 // Input never panics the library, and an index, a slice, or unchecked
 // arithmetic is where it could, so only the tests may use them.
