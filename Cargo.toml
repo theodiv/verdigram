@@ -44,12 +44,7 @@ name = "differential"
 path = "tests/differential/main.rs"
 
 [dependencies]
-clap = {
-  version = "4.0.15",
-  default-features = false,
-  features = ["error-context", "help", "std", "usage"],
-  optional = true,
-}
+clap = { version = "4.0.15", default-features = false, features = ["error-context", "help", "std", "usage"], optional = true }
 
 [dev-dependencies]
 tempfile = { version = "3", default-features = false }
