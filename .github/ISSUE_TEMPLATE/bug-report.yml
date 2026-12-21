@@ -18,8 +18,8 @@ body:
     attributes:
       label: Version
       description: >-
-        The output of `verdigram --version`, or the version of `verdigram`
-        in `Cargo.lock`.
+        The output of `verdigram --version`, or the version of `verdigram` in
+        `Cargo.lock`.
     validations:
       required: true
 

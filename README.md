@@ -32,6 +32,8 @@ stays with the caller.
   and the description the server answers with.
 - **Marks** — a verdict marks each point that the pinned code leaves to another
   party, such as a text that Telegram's servers may still refuse as too long.
+- **A JSON line for any language** — the `verdigram` command writes a field's
+  verdict as one JSON line, and exits `65` when the server refuses the field.
 - **Offline** — a check needs no token and opens no connection.
 
 ## Example
@@ -50,7 +52,8 @@ assert_eq!(accepted.text(), "Hello,\nworld");
 
 ## Requirements
 
-Rust 1.85 or later. No runtime dependencies.
+Rust 1.85 or later. The library has no runtime dependencies, and the command,
+which the default `cli` feature builds, parses its arguments with clap.
 
 ## Documentation
 

@@ -15,3 +15,9 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   too long.
 - Add `PIN`, the releases and commits of telegram-bot-api and TDLib whose code
   decides each verdict.
+- Add the `verdigram` command, which writes `sendMessage`'s verdict as one JSON
+  line and exits `65` on a refusal.
+- Add `--pin`, which writes the releases and commits of the pinned server as one
+  JSON line.
+- Add `MarkKind::as_str` and `DependsOn::as_str`, the names a verdict line gives
+  a mark's kind and the party it depends on.
