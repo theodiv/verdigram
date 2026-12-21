@@ -32,8 +32,8 @@ pub(crate) struct MessageText {
     pub(crate) text: FormattedText,
 }
 
-// Ported from td/telegram/MessageContent.cpp, extract_input_caption(), for a
-// text, which has no caption.
+// Ported from td/telegram/MessageContent.cpp, extract_input_caption(),
+// for a text.
 fn extract_input_caption(
     input_message_content: &mut td_api::InputMessageContent,
 ) -> Option<td_api::FormattedText> {

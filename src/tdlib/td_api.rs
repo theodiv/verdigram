@@ -103,8 +103,7 @@ pub(crate) enum TextEntityType {
 }
 
 // Ported from td/generate/scheme/td_api.tl, InputMessageContent, with
-// inputMessageText alone, without the link preview options, which a check
-// takes at their default, none, and clear_draft, which no verdict reads.
+// inputMessageText alone, without the link preview options and clear_draft.
 pub(crate) enum InputMessageContent {
     InputMessageText { text: Option<FormattedText> },
 }

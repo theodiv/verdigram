@@ -12,9 +12,8 @@ use crate::tdutils::strings::{begins_with, is_digit, to_lower};
 
 // Ported from telegram-bot-api/Client.cpp,
 // Client::fail_query_with_error(PromisedQueryPtr query, int32 error_code,
-//     td::CSlice error_message, td::CSlice default_message), as the error it
-// answers with, without its rate limit and its rewrites of Telegram's error
-// names.
+//     td::CSlice error_message, td::CSlice default_message), without its query,
+// its rate limit, and its rewrites of Telegram's error names.
 pub(crate) fn fail_query_with_error<'a>(
     mut error_code: i32,
     mut error_message: &'a [u8],

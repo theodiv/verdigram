@@ -5,8 +5,7 @@
 // (arseny30@gmail.com) 2014-2026. Distributed under the Boost Software License,
 // Version 1.0; see LICENSE-BOOST.
 
-// Ported from tdutils/td/utils/Status.h, Status, as the error it holds: an OK
-// Status is Ok(()).
+// Ported from tdutils/td/utils/Status.h, Status, without its OK state.
 #[derive(Debug)]
 pub(crate) struct Status {
     code: i32,

@@ -7,10 +7,11 @@
 
 use std::mem;
 
-// Ported from tdutils/td/utils/algorithm.h, remove_if(), through Vec::retain,
-// which keeps the elements it keeps in their order, as upstream's moves do.
+// Ported from tdutils/td/utils/algorithm.h, remove_if().
 pub(crate) fn remove_if<T>(v: &mut Vec<T>, f: impl Fn(&T) -> bool) -> bool {
     let size = v.len();
+    // Retaining keeps the remaining elements in their order, as upstream's
+    // moves do.
     v.retain(|x| !f(x));
     v.len() != size
 }
