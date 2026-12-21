@@ -21,26 +21,50 @@ pub(crate) enum InputUser {
 )]
 #[derive(Debug, PartialEq)]
 pub(crate) enum MessageEntity {
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "only Telegram's servers send it")
+    )]
     MessageEntityUnknown {
         offset: i32,
         length: i32,
     },
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "only Telegram's servers send it")
+    )]
     MessageEntityMention {
         offset: i32,
         length: i32,
     },
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "only Telegram's servers send it")
+    )]
     MessageEntityHashtag {
         offset: i32,
         length: i32,
     },
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "only Telegram's servers send it")
+    )]
     MessageEntityBotCommand {
         offset: i32,
         length: i32,
     },
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "only Telegram's servers send it")
+    )]
     MessageEntityUrl {
         offset: i32,
         length: i32,
     },
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "only Telegram's servers send it")
+    )]
     MessageEntityEmail {
         offset: i32,
         length: i32,
@@ -77,10 +101,18 @@ pub(crate) enum MessageEntity {
         length: i32,
         user_id: InputUser,
     },
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "only Telegram's servers send it")
+    )]
     MessageEntityPhone {
         offset: i32,
         length: i32,
     },
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "only Telegram's servers send it")
+    )]
     MessageEntityCashtag {
         offset: i32,
         length: i32,
@@ -93,6 +125,10 @@ pub(crate) enum MessageEntity {
         offset: i32,
         length: i32,
     },
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "only Telegram's servers send it")
+    )]
     MessageEntityBankCard {
         offset: i32,
         length: i32,
@@ -122,19 +158,35 @@ pub(crate) enum MessageEntity {
         length: i32,
         date: i32,
     },
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "only Telegram's servers send it")
+    )]
     MessageEntityDiffInsert {
         offset: i32,
         length: i32,
     },
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "only Telegram's servers send it")
+    )]
     MessageEntityDiffReplace {
         offset: i32,
         length: i32,
         old_text: Vec<u8>,
     },
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "only Telegram's servers send it")
+    )]
     MessageEntityDiffDelete {
         offset: i32,
         length: i32,
     },
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "only Telegram's servers send it")
+    )]
     MessageEntityTonAddress {
         offset: i32,
         length: i32,

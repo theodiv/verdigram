@@ -78,7 +78,7 @@ fn is_alpha(c: u8) -> bool {
 }
 
 // Ported from tdutils/td/utils/misc.h, is_digit().
-fn is_digit(c: u8) -> bool {
+pub(crate) fn is_digit(c: u8) -> bool {
     c.is_ascii_digit()
 }
 

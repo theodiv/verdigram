@@ -1,7 +1,8 @@
 //! The commits and versions of the programs the tests build, each checked
 //! before the program runs.
 
-pub(crate) const BOT_API_COMMIT: &str = "5df614c91dab8662cfbb24a501ec89949fdcfebb";
-pub(crate) const BOT_API_VERSION: &str = "10.5";
-pub(crate) const TDLIB_COMMIT: &str = "f10611ee1f03f91ddae8185483a1ccfd3d664668";
-pub(crate) const TDLIB_VERSION: &str = "1.8.71";
+// The crate's own, so a pin that moves in the submodule alone fails the check.
+pub(crate) const BOT_API_COMMIT: &str = verdigram::PIN.bot_api_commit;
+pub(crate) const BOT_API_VERSION: &str = verdigram::PIN.bot_api_version;
+pub(crate) const TDLIB_COMMIT: &str = verdigram::PIN.tdlib_commit;
+pub(crate) const TDLIB_VERSION: &str = verdigram::PIN.tdlib_version;

@@ -1,5 +1,24 @@
 //! Telegram message formatting checker ported from the Bot API server.
 //!
+//! It tells a Telegram bot, before it sends, what the pinned Bot API server
+//! does with a formatted-text field: refuses it, with the error the bot would
+//! get, or accepts it, with the text the bot reads back. It serves the test
+//! suites of bots and of the libraries that build their messages, and it sends
+//! nothing.
+//!
+//! # Examples
+//!
+//! ```
+//! use verdigram::{Method, Request, Verdict, check};
+//!
+//! let verdict = check(&Request::new(Method::SendMessage, b""));
+//! let Verdict::Refused(refused) = verdict else {
+//!     panic!("the server accepts an empty text");
+//! };
+//! assert_eq!(refused.error_code(), 400);
+//! assert_eq!(refused.description(), "Bad Request: message text is empty");
+//! ```
+//!
 //! # Features
 //!
 //! - `cli`: the command-line program, on by default; a library caller turns
@@ -12,32 +31,21 @@
     warn(clippy::indexing_slicing, clippy::arithmetic_side_effects)
 )]
 
+mod check;
 mod error;
-#[expect(dead_code, reason = "no code reads the pins yet, which the ports cite")]
 mod pins;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "no port that reads through it has a caller outside the tests yet"
-    )
-)]
 mod runtime;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the port has no caller outside the tests yet")
-)]
+mod server;
 mod tdlib;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the port has no caller outside the tests yet")
-)]
 mod tdutils;
 #[cfg(test)]
 #[path = "../tests/upstream/mod.rs"]
 mod upstream;
+mod verdict;
 
+pub use check::{Method, PIN, Pin, Request, check};
 pub use error::Error;
+pub use verdict::{Accepted, DependsOn, Mark, MarkKind, Refused, Verdict};
 
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]

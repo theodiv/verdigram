@@ -72,6 +72,7 @@ impl FormattedDate {
 
     // Ported from td/telegram/FormattedDate.cpp,
     // FormattedDate::FormattedDate(int32 date, int32 date_flags).
+    #[cfg(test)]
     pub(crate) fn new(date: i32, date_flags: i32) -> Self {
         Self { date, date_flags }
     }

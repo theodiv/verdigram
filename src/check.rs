@@ -1,0 +1,276 @@
+use std::str::FromStr;
+
+use crate::error::Error;
+use crate::pins::{BOT_API_COMMIT, BOT_API_VERSION, TDLIB_COMMIT, TDLIB_VERSION};
+use crate::server::client::{JsonMessage, fail_query_with_error, process_send_message_query};
+use crate::server::query::Query;
+use crate::tdlib::dialog_id::DialogId;
+use crate::tdlib::message_content::get_message_content_text;
+use crate::tdlib::message_entity::get_input_message_entities;
+use crate::tdlib::messages_manager::{
+    Message, get_message_object, on_update_sent_text_message, process_input_message_content,
+};
+use crate::tdlib::option_manager::OptionManager;
+use crate::tdlib::td::Td;
+use crate::tdlib::telegram_api::{InputUser, MessageEntity};
+use crate::tdlib::user_id::UserId;
+use crate::tdlib::user_manager::UserManager;
+use crate::tdutils::status::Status;
+use crate::tdutils::utf8::utf8_utf16_length;
+use crate::verdict::{Accepted, Mark, MarkKind, Refused, Verdict};
+
+/// The pins of the code that decides each verdict.
+pub const PIN: Pin = Pin {
+    bot_api_version: BOT_API_VERSION,
+    bot_api_commit: BOT_API_COMMIT,
+    tdlib_version: TDLIB_VERSION,
+    tdlib_commit: TDLIB_COMMIT,
+};
+
+const METHODS: [(Method, &str); 1] = [(Method::SendMessage, "sendMessage")];
+
+/// The longest `text` the Bot API's documentation lets `sendMessage` send, in
+/// the UTF-16 code units Telegram's servers count.
+const TEXT_LENGTH_MAX: usize = 4096;
+
+// Any user's private chat would do, since the chat changes no verdict.
+const CHAT_USER_ID: i64 = 1_234_567_890;
+
+/// The releases and the commits of the Bot API server and of the TDLib it runs.
+#[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
+pub struct Pin {
+    /// The Bot API version the pinned server implements, such as `10.5`.
+    pub bot_api_version: &'static str,
+    /// The pinned commit of telegram-bot-api, 40 hexadecimal digits.
+    pub bot_api_commit: &'static str,
+    /// The release of the pinned TDLib, such as `1.8.71`.
+    pub tdlib_version: &'static str,
+    /// The pinned commit of TDLib, 40 hexadecimal digits.
+    pub tdlib_commit: &'static str,
+}
+
+/// A Bot API method whose formatted-text field a check covers.
+///
+/// A method parses from its name as the Bot API's documentation writes it, in
+/// any case of its ASCII letters, as the server lowercases a name before it
+/// looks the method up (telegram-bot-api/Query.cpp, Query::Query()).
+///
+/// # Examples
+///
+/// ```
+/// use verdigram::Method;
+///
+/// assert_eq!("sendmessage".parse::<Method>()?, Method::SendMessage);
+/// # Ok::<(), verdigram::Error>(())
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Method {
+    /// `sendMessage`, whose field is its `text`.
+    SendMessage,
+}
+
+impl FromStr for Method {
+    type Err = Error;
+
+    fn from_str(name: &str) -> Result<Self, Error> {
+        METHODS
+            .iter()
+            .find(|(_, method_name)| name.eq_ignore_ascii_case(method_name))
+            .map(|&(method, _)| method)
+            .ok_or_else(|| Error::unsupported_method(name))
+    }
+}
+
+/// A request of a method, its formatted-text field as the server holds it once
+/// its HTTP layer has decoded the request, and each other parameter at its
+/// default.
+#[derive(Clone, Debug)]
+pub struct Request<'a> {
+    method: Method,
+    field: &'a [u8],
+}
+
+impl<'a> Request<'a> {
+    /// Returns a request of `method` whose formatted-text field holds `field`.
+    pub fn new(method: Method, field: &'a [u8]) -> Self {
+        Self { method, field }
+    }
+}
+
+fn send_message(field: &[u8]) -> Verdict {
+    let query = Query {
+        args: vec![(b"text".as_slice(), field)],
+    };
+
+    // The handler's error leaves through the server's dispatch
+    // (telegram-bot-api/Client.cpp, Client::on_cmd()).
+    let input_message_content = match process_send_message_query(&query) {
+        Ok(input_message_content) => input_message_content,
+        Err(status) => return refused(&status),
+    };
+
+    // The server sends the content to TDLib, whose error the request's
+    // callback reports (telegram-bot-api/Client.cpp,
+    // Client::TdOnSendMessageCallback::on_result(); td/telegram/Td.cpp,
+    // Td::send_error()).
+    let td = td();
+    let dialog_id = DialogId::from(UserId::new(CHAT_USER_ID));
+    let content = match process_input_message_content(&td, dialog_id, Some(input_message_content)) {
+        Ok(content) => content,
+        Err(status) => return refused(&status),
+    };
+
+    // The send query encodes the text's entities as Telegram's servers take
+    // them (td/telegram/MessagesManager.cpp, SendMessageQuery::send()).
+    let text = get_message_content_text(&content.content);
+    let marks = text_marks(&text.text);
+    let entities = echo(
+        &td,
+        get_input_message_entities(&td.user_manager, &text.entities),
+    );
+
+    // TDLib reads the sent message back, and the server writes it as the bot
+    // gets it (telegram-bot-api/Client.cpp, Client::on_message_send_succeeded()).
+    let mut m = Message::new(content.content);
+    on_update_sent_text_message(&td, &mut m, entities);
+    let message = get_message_object(&td, &m);
+    let text = JsonMessage { message: &message }.store();
+    // TDLib refuses a text that is not UTF-8, so nothing is replaced.
+    Verdict::Accepted(Accepted::new(
+        String::from_utf8_lossy(text).into_owned(),
+        marks,
+    ))
+}
+
+/// Returns TDLib as the server runs it.
+fn td() -> Td {
+    Td {
+        option_manager: OptionManager,
+        user_manager: UserManager {
+            // TDLib learns its own user ID from Telegram's servers alone.
+            my_id: UserId::default(),
+        },
+    }
+}
+
+fn text_marks(text: &[u8]) -> Vec<Mark> {
+    // TDLib's own check counts code points, so a text it sends may pass the
+    // limit in UTF-16 code units (td/telegram/MessageContent.cpp,
+    // create_input_message_content()).
+    if utf8_utf16_length(text) > TEXT_LENGTH_MAX {
+        vec![Mark::new(MarkKind::FieldLength)]
+    } else {
+        Vec::new()
+    }
+}
+
+/// Returns the entities Telegram's servers send back with a message, which are
+/// those the encoding sent them, a mention of a user in the form a message
+/// holds.
+fn echo(td: &Td, entities: Vec<MessageEntity>) -> Vec<MessageEntity> {
+    entities
+        .into_iter()
+        .map(|entity| match entity {
+            MessageEntity::InputMessageEntityMentionName {
+                offset,
+                length,
+                user_id,
+            } => MessageEntity::MessageEntityMentionName {
+                offset,
+                length,
+                user_id: match user_id {
+                    InputUser::InputUserSelf => td.user_manager.my_id.get(),
+                    InputUser::InputUser { user_id, .. } => user_id,
+                },
+            },
+            entity => entity,
+        })
+        .collect()
+}
+
+/// Returns the refusal the server answers a failure with.
+fn refused(status: &Status) -> Verdict {
+    let error = fail_query_with_error(status.code(), status.message(), &[]);
+    // Each description the pinned code gives is UTF-8, so nothing is replaced.
+    Verdict::Refused(Refused::new(
+        error.error_code,
+        String::from_utf8_lossy(&error.description).into_owned(),
+        Vec::new(),
+    ))
+}
+
+/// Returns the pinned Bot API server's verdict on the request's field.
+///
+/// # Examples
+///
+/// ```
+/// use verdigram::{Method, Request, Verdict, check};
+///
+/// let request = Request::new(Method::SendMessage, b"  Hello, world  ");
+/// let Verdict::Accepted(accepted) = check(&request) else {
+///     panic!("the server refuses the text");
+/// };
+/// assert_eq!(accepted.text(), "Hello, world");
+/// ```
+#[must_use]
+pub fn check(request: &Request<'_>) -> Verdict {
+    match request.method {
+        Method::SendMessage => send_message(request.field),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn echo_sends_back_a_mention_in_the_form_a_message_holds() {
+        let td = Td {
+            option_manager: OptionManager,
+            user_manager: UserManager {
+                my_id: UserId::new(42),
+            },
+        };
+        let entities = vec![
+            MessageEntity::InputMessageEntityMentionName {
+                offset: 0,
+                length: 1,
+                user_id: InputUser::InputUser {
+                    user_id: 7,
+                    access_hash: 0,
+                },
+            },
+            MessageEntity::InputMessageEntityMentionName {
+                offset: 1,
+                length: 1,
+                user_id: InputUser::InputUserSelf,
+            },
+            MessageEntity::MessageEntityBold {
+                offset: 2,
+                length: 1,
+            },
+        ];
+
+        assert_eq!(
+            echo(&td, entities),
+            [
+                MessageEntity::MessageEntityMentionName {
+                    offset: 0,
+                    length: 1,
+                    user_id: 7,
+                },
+                MessageEntity::MessageEntityMentionName {
+                    offset: 1,
+                    length: 1,
+                    user_id: 42,
+                },
+                MessageEntity::MessageEntityBold {
+                    offset: 2,
+                    length: 1,
+                },
+            ]
+        );
+    }
+}
