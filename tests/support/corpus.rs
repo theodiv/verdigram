@@ -7,6 +7,12 @@ use std::path::{Path, PathBuf};
 
 const CORPUS: &str = "tests/data/corpus";
 
+/// The names Windows reserves for its devices.
+const WINDOWS_DEVICES: [&str; 22] = [
+    "aux", "con", "nul", "prn", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
+    "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+];
+
 /// A case of the corpus: the field of a request of its method, with the line
 /// the reference answered the request with.
 #[derive(Debug)]
@@ -24,6 +30,7 @@ pub(crate) struct Case {
 pub(crate) enum Error {
     Io { path: PathBuf, source: io::Error },
     Missing { path: PathBuf },
+    Reserved { path: PathBuf },
     Unexpected { path: PathBuf },
 }
 
@@ -32,6 +39,9 @@ impl fmt::Display for Error {
         match self {
             Self::Io { path, .. } => write!(f, "cannot read '{}'", path.display()),
             Self::Missing { path } => write!(f, "the corpus lacks '{}'", path.display()),
+            Self::Reserved { path } => {
+                write!(f, "'{}' takes a name Windows reserves", path.display())
+            }
             Self::Unexpected { path } => {
                 write!(f, "'{}' is no part of a case", path.display())
             }
@@ -43,7 +53,7 @@ impl error::Error for Error {
     fn source(&self) -> Option<&(dyn error::Error + 'static)> {
         match self {
             Self::Io { source, .. } => Some(source),
-            Self::Missing { .. } | Self::Unexpected { .. } => None,
+            Self::Missing { .. } | Self::Reserved { .. } | Self::Unexpected { .. } => None,
         }
     }
 }
@@ -58,8 +68,12 @@ pub(crate) fn read(package: &Path) -> Result<Vec<Case>, Error> {
         let mut fields = BTreeMap::new();
         let mut verdicts = BTreeMap::new();
         for file in entries(&folder)? {
+            let name = name_of(&file)?;
+            if windows_reserves(name) {
+                return Err(Error::Reserved { path: file.clone() });
+            }
             let unexpected = || Error::Unexpected { path: file.clone() };
-            let (stem, extension) = name_of(&file)?.rsplit_once('.').ok_or_else(unexpected)?;
+            let (stem, extension) = name.rsplit_once('.').ok_or_else(unexpected)?;
             let files = match extension {
                 "text" => &mut fields,
                 "verdict" => &mut verdicts,
@@ -105,6 +119,15 @@ fn entries(folder: &Path) -> Result<Vec<PathBuf>, Error> {
         .map_err(io_error)?;
     paths.sort();
     Ok(paths)
+}
+
+/// Returns whether Windows reserves a file's name, as it reserves each device's
+/// name with any extension.
+fn windows_reserves(name: &str) -> bool {
+    let device = name.split('.').next().unwrap_or_default();
+    WINDOWS_DEVICES
+        .iter()
+        .any(|reserved| device.eq_ignore_ascii_case(reserved))
 }
 
 fn name_of(path: &Path) -> Result<&str, Error> {
@@ -196,6 +219,23 @@ mod tests {
                 matches!(err, Error::Missing { ref path } if *path == expected),
                 "{case}: {err:?}"
             );
+        }
+    }
+
+    #[test]
+    fn windows_reserves_a_devices_name_with_any_extension_in_any_case() {
+        for (name, reserved) in [
+            ("nul.text", true),
+            ("NUL.verdict", true),
+            ("Aux.text", true),
+            ("com1.text", true),
+            ("lpt9.verdict", true),
+            ("con.tar.text", true),
+            ("nul_alone.text", false),
+            ("console.text", false),
+            ("com10.text", false),
+        ] {
+            assert_eq!(windows_reserves(name), reserved, "{name}");
         }
     }
 
