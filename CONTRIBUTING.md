@@ -30,7 +30,8 @@ cargo install --locked zizmor@1.33.1
 `rustup toolchain install` reads `rust-toolchain.toml` and installs the
 toolchain it pins, which every command below runs on, and `cargo install` puts
 each cargo tool in Cargo's own folder of programs, which rustup's setup puts on
-`PATH`. The Scripts gate runs shellcheck 0.12.0, which Cargo cannot build:
+`PATH`. `scripts/gates.sh scripts` runs shellcheck 0.12.0, which Cargo cannot
+build:
 [its release](https://github.com/koalaman/shellcheck/releases/tag/v0.12.0) holds
 an archive for each system, whose `shellcheck` goes on `PATH`.
 
@@ -44,6 +45,11 @@ need TDLib's build tools: a C++ compiler, CMake, gperf, and the headers of
 OpenSSL and zlib. Their first run builds telegram-bot-api, which takes many
 minutes; later runs reuse that build, kept in `target/tmp/reference/` until
 `cargo clean` deletes it.
+
+They draw their generated inputs from two fixed seeds, or from the seed in
+`DIFFERENTIAL_SEED`, which the weekly run sets to its run's ID, and draw
+`DIFFERENTIAL_COUNT` inputs from each seed (10,000 by default), so a failed
+run's seed and count repeat its inputs.
 
 The citation test (`cargo test --test citations`) reads each comment that cites
 telegram-bot-api's or TDLib's source and checks, in the same submodules at their
@@ -72,8 +78,8 @@ names each gate that failed once all have run. Named gates run alone, as in
 `coverage`, `differential`, `dependencies`, `workflows`, `scripts`, `msrv`,
 `package`, `semver`.
 
-The tests require 90% line coverage, which the Coverage gate holds with
-`--fail-under-lines 90`. The fixes that format and lint offer:
+The tests require 90% line coverage, which `scripts/gates.sh coverage` holds
+with `--fail-under-lines 90`. The fixes that format and lint offer:
 
 ```bash
 cargo fmt --all
