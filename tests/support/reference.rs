@@ -309,15 +309,7 @@ pub(crate) fn check_checkout(
         return Err(found("no checkout".to_owned()));
     }
 
-    let head = run(
-        Command::new("git")
-            .arg("-C")
-            .arg(path)
-            .args(["rev-parse", "HEAD"]),
-        "git",
-    )?;
-    let head = String::from_utf8_lossy(&head.stdout);
-    let head = head.trim_end();
+    let head = head(path)?;
     if head != commit {
         return Err(found(format!("commit {head}")));
     }
@@ -328,6 +320,46 @@ pub(crate) fn check_checkout(
         return Err(found(format!("a project other than {project} {version}")));
     }
     Ok(())
+}
+
+pub(crate) fn head(path: &Path) -> Result<String, Error> {
+    let output = run(
+        Command::new("git")
+            .arg("-C")
+            .arg(path)
+            .args(["rev-parse", "HEAD"]),
+        "git",
+    )?;
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .trim_end()
+        .to_owned())
+}
+
+pub(crate) fn read_at(path: &Path, commit: &str, file: &str) -> Result<Option<Vec<u8>>, Error> {
+    // A commit that lacks the file lists nothing, and one the history lacks
+    // fails.
+    let listed = run(
+        Command::new("git").arg("-C").arg(path).args([
+            "ls-tree",
+            "--name-only",
+            commit,
+            "--",
+            file,
+        ]),
+        "git",
+    )?;
+    if listed.stdout.is_empty() {
+        return Ok(None);
+    }
+    let output = run(
+        Command::new("git")
+            .arg("-C")
+            .arg(path)
+            .args(["cat-file", "blob"])
+            .arg(format!("{commit}:{file}")),
+        "git",
+    )?;
+    Ok(Some(output.stdout))
 }
 
 fn copy_once(checkout: &Path, sources: &Path) -> Result<(), Error> {
@@ -588,6 +620,73 @@ mod tests {
         .expect_err("a folder without a checkout fails");
 
         assert!(matches!(err, Error::Checkout { ref path, .. } if path == folder.path()));
+    }
+
+    #[test]
+    fn a_file_reads_as_its_commit_holds_it() {
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let path = folder.path();
+        fs::write(path.join(".gitattributes"), "* text eol=crlf\n").expect("the attributes");
+        fs::write(path.join("file"), "a\nb\n").expect("the file");
+        for args in [
+            &["init", "--quiet"][..],
+            &["add", "."],
+            &[
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.com",
+                "commit",
+                "--quiet",
+                "--no-gpg-sign",
+                "--message",
+                "file",
+            ],
+        ] {
+            run(Command::new("git").arg("-C").arg(path).args(args), "git")
+                .unwrap_or_else(|err| panic!("{}", report(&err)));
+        }
+        let commit = head(path).unwrap_or_else(|err| panic!("{}", report(&err)));
+
+        let bytes = read_at(path, &commit, "file")
+            .unwrap_or_else(|err| panic!("{}", report(&err)))
+            .expect("the commit holds the file");
+
+        assert_eq!(bytes, b"a\nb\n");
+    }
+
+    #[test]
+    fn a_file_the_commit_lacks_reads_as_none() {
+        let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join(CHECKOUT);
+        if !checkout.join(".git").exists() {
+            eprintln!(
+                "the reads go unchecked: '{}' holds no checkout",
+                checkout.display()
+            );
+            return;
+        }
+        let commit = head(&checkout).unwrap_or_else(|err| panic!("{}", report(&err)));
+
+        let read = read_at(&checkout, &commit, "no/such/file");
+
+        assert!(matches!(read, Ok(None)));
+    }
+
+    #[test]
+    fn a_commit_the_history_lacks_fails_to_read() {
+        let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join(CHECKOUT);
+        if !checkout.join(".git").exists() {
+            eprintln!(
+                "the reads go unchecked: '{}' holds no checkout",
+                checkout.display()
+            );
+            return;
+        }
+
+        let err = read_at(&checkout, &"0".repeat(40), "CMakeLists.txt")
+            .expect_err("a commit the history lacks");
+
+        assert!(matches!(err, Error::Failed { program: "git", .. }));
     }
 
     #[test]
