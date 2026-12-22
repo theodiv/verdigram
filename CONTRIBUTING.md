@@ -54,7 +54,12 @@ run's seed and count repeat its inputs.
 The citation test (`cargo test --test citations`) reads each comment that cites
 telegram-bot-api's or TDLib's source and checks, in the same submodules at their
 pins, that the cited file declares the cited name; in a clone without them, it
-passes without checking anything.
+passes without checking anything. Where the submodules sit at other commits than
+the pins, as when a pin move checks out upstream's newer commits, it fails
+listing each cited declaration whose code changed between the two, the port's
+worklist. The list needs the pinned commits in the submodules' history, which a
+clone made with `--recurse-submodules` holds; CI's shallow fetch lacks them, so
+there the test fails naming the commit instead.
 
 ## Toolchain
 

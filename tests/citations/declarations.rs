@@ -1,5 +1,6 @@
 use std::fmt;
 use std::ops::Range;
+use std::path::Path;
 
 const KEYWORDS: [&str; 34] = [
     "alignas",
@@ -68,7 +69,7 @@ fn written(tokens: &[String]) -> String {
 }
 
 pub(crate) fn name(text: &str) -> Option<Name> {
-    let tokens = lex(text).tokens;
+    let tokens = lex(text, Literals::Dropped).tokens;
     let mut parser = NameParser {
         tokens: &tokens,
         at: 0,
@@ -166,6 +167,8 @@ pub(crate) enum Missing {
 }
 
 pub(crate) struct Declarations {
+    source: String,
+    is_tl: bool,
     tokens: Vec<String>,
     entries: Vec<Declaration>,
 }
@@ -178,29 +181,56 @@ struct Declaration {
     /// Where a function's body lies among the file's tokens; `None` for a
     /// declaration without one.
     body: Option<Range<usize>>,
+    /// Where the declaration lies in the source, from its first token through
+    /// its body or its statement's end.
+    code: Option<Range<usize>>,
 }
 
 impl Declarations {
-    pub(crate) fn of_cpp(source: &str) -> Self {
-        let Lexed { tokens, macros } = lex(source);
+    pub(crate) fn of(path: &Path, source: &str) -> Self {
+        if path.extension().is_some_and(|extension| extension == "tl") {
+            Self::of_tl(source)
+        } else {
+            Self::of_cpp(source)
+        }
+    }
+
+    fn of_cpp(source: &str) -> Self {
+        let Lexed {
+            tokens,
+            spans,
+            macros,
+        } = lex(source, Literals::Dropped);
         let mut entries = Scanner {
             tokens: &tokens,
+            spans: &spans,
             at: 0,
             scopes: Vec::new(),
+            template: None,
             entries: Vec::new(),
         }
         .scan();
-        entries.extend(macros.into_iter().map(|name| Declaration {
+        entries.extend(macros.into_iter().map(|(name, directive)| Declaration {
             path: vec![name],
             parameters: Some(Vec::new()),
             body: None,
+            code: Some(directive),
         }));
-        Self { tokens, entries }
+        Self {
+            source: source.to_owned(),
+            is_tl: false,
+            tokens,
+            entries,
+        }
     }
 
-    pub(crate) fn of_tl(source: &str) -> Self {
+    fn of_tl(source: &str) -> Self {
         let mut entries = Vec::new();
-        for line in source.lines().map(str::trim) {
+        let mut end = 0;
+        for line in source.split_inclusive('\n') {
+            let start = end;
+            end += line.len();
+            let line = line.trim();
             if line.starts_with("//") {
                 continue;
             }
@@ -217,11 +247,14 @@ impl Declarations {
                         path: vec![name.to_owned()],
                         parameters: Some(Vec::new()),
                         body: None,
+                        code: Some(start..end),
                     });
                 }
             }
         }
         Self {
+            source: source.to_owned(),
+            is_tl: true,
             tokens: Vec::new(),
             entries,
         }
@@ -270,6 +303,32 @@ impl Declarations {
         }
     }
 
+    pub(crate) fn code(&self, name: &Name) -> Vec<Vec<String>> {
+        // A name in a function changes with that function.
+        let name = name.within.as_deref().unwrap_or(name);
+        self.matching(name)
+            .filter(
+                |declaration| match (&name.parameters, &declaration.parameters) {
+                    (Some(leading), Some(parameters)) => parameters.starts_with(leading),
+                    (Some(_), None) => false,
+                    (None, _) => true,
+                },
+            )
+            .map(|declaration| {
+                let code = declaration
+                    .code
+                    .clone()
+                    .and_then(|code| self.source.get(code))
+                    .unwrap_or_default();
+                if self.is_tl {
+                    code.split_whitespace().map(str::to_owned).collect()
+                } else {
+                    lex(code, Literals::Kept).tokens
+                }
+            })
+            .collect()
+    }
+
     fn matching<'a>(&'a self, name: &'a Name) -> impl Iterator<Item = &'a Declaration> + 'a {
         self.entries
             .iter()
@@ -279,14 +338,25 @@ impl Declarations {
 
 struct Lexed {
     tokens: Vec<String>,
-    macros: Vec<String>,
+    spans: Vec<Range<usize>>,
+    /// Each `#define`'s name, with where its directive lies.
+    macros: Vec<(String, Range<usize>)>,
 }
 
-/// Splits C++ source into tokens, leaving out comments, string and character
-/// literals, and preprocessor directives, whose `#define`s it lists.
-fn lex(source: &str) -> Lexed {
+#[derive(Clone, Copy, PartialEq)]
+enum Literals {
+    Dropped,
+    Kept,
+}
+
+/// Splits C++ source into tokens, leaving out comments and listing each
+/// `#define`; where `literals` drops them, it also leaves out string and
+/// character literals and preprocessor directives, and writes each number as
+/// `0`.
+fn lex(source: &str, literals: Literals) -> Lexed {
     let bytes = source.as_bytes();
     let mut tokens = Vec::new();
+    let mut spans = Vec::new();
     let mut macros = Vec::new();
     let mut at = 0;
     let mut line_start = true;
@@ -300,33 +370,54 @@ fn lex(source: &str) -> Lexed {
             at += 1;
             continue;
         }
+        let start = at;
         if line_start && byte == b'#' {
-            let end = directive_end(bytes, at);
-            macros.extend(defined_macro(&bytes[at..end]));
-            at = end;
+            at = directive_end(bytes, at);
+            if let Some(name) = defined_macro(&bytes[start..at]) {
+                macros.push((name, start..at));
+            }
+            if literals == Literals::Kept {
+                let text = String::from_utf8_lossy(&bytes[start + 1..at])
+                    .replace("\\\r\n", "")
+                    .replace("\\\n", "");
+                tokens.push(format!("#{}", lex(&text, Literals::Kept).tokens.join(" ")));
+                spans.push(start..at);
+            }
             continue;
         }
         line_start = false;
         let next = bytes.get(at + 1).copied();
+        let mut literal = false;
         if byte == b'/' && next == Some(b'/') {
             at = find_from(bytes, at, b"\n").unwrap_or(bytes.len());
+            continue;
         } else if byte == b'/' && next == Some(b'*') {
             at = find_from(bytes, at + 2, b"*/").map_or(bytes.len(), |end| end + 2);
+            continue;
         } else if byte == b'"' {
             at = quoted_end(bytes, at, b'"');
+            literal = true;
         } else if byte == b'\'' {
             at = quoted_end(bytes, at, b'\'');
+            literal = true;
         } else if is_identifier_start(byte) {
-            let start = at;
             while bytes.get(at).is_some_and(|byte| is_identifier_byte(*byte)) {
                 at += 1;
             }
-            let word = String::from_utf8_lossy(&bytes[start..at]).into_owned();
-            match (word.as_str(), bytes.get(at)) {
-                ("R" | "LR" | "uR" | "UR" | "u8R", Some(b'"')) => at = raw_end(bytes, at),
-                ("L" | "u" | "U" | "u8", Some(b'"')) => at = quoted_end(bytes, at, b'"'),
-                ("L" | "u" | "U" | "u8", Some(b'\'')) => at = quoted_end(bytes, at, b'\''),
-                _ => tokens.push(word),
+            match (&bytes[start..at], bytes.get(at)) {
+                (b"R" | b"LR" | b"uR" | b"UR" | b"u8R", Some(b'"')) => {
+                    at = raw_end(bytes, at);
+                    literal = true;
+                }
+                (b"L" | b"u" | b"U" | b"u8", Some(b'"')) => {
+                    at = quoted_end(bytes, at, b'"');
+                    literal = true;
+                }
+                (b"L" | b"u" | b"U" | b"u8", Some(b'\'')) => {
+                    at = quoted_end(bytes, at, b'\'');
+                    literal = true;
+                }
+                _ => {}
             }
         } else if byte.is_ascii_digit() {
             while bytes
@@ -335,14 +426,25 @@ fn lex(source: &str) -> Lexed {
             {
                 at += 1;
             }
-            tokens.push("0".to_owned());
+            if literals == Literals::Dropped {
+                tokens.push("0".to_owned());
+                spans.push(start..at);
+                continue;
+            }
         } else {
-            let length = punctuation_length(&bytes[at..]);
-            tokens.push(String::from_utf8_lossy(&bytes[at..at + length]).into_owned());
-            at += length;
+            at += punctuation_length(&bytes[at..]);
         }
+        if literal && literals == Literals::Dropped {
+            continue;
+        }
+        tokens.push(String::from_utf8_lossy(&bytes[start..at]).into_owned());
+        spans.push(start..at);
     }
-    Lexed { tokens, macros }
+    Lexed {
+        tokens,
+        spans,
+        macros,
+    }
 }
 
 fn punctuation_length(bytes: &[u8]) -> usize {
@@ -498,10 +600,13 @@ fn angle_start(tokens: &[String], close: usize) -> Option<usize> {
 /// classes it sits in and leaves namespaces out, as citations write them.
 struct Scanner<'a> {
     tokens: &'a [String],
+    spans: &'a [Range<usize>],
     at: usize,
     /// Each open scope: a class with its qualified name, or `None` for a
     /// namespace.
     scopes: Vec<Option<Vec<String>>>,
+    /// Where the `template` header of the next declaration opens.
+    template: Option<usize>,
     entries: Vec<Declaration>,
 }
 
@@ -534,6 +639,7 @@ impl<'a> Scanner<'a> {
         name: Vec<String>,
         parameters: Option<Vec<String>>,
         body: Option<Range<usize>>,
+        code: Option<Range<usize>>,
     ) {
         let mut path = self.class_path();
         path.extend(name);
@@ -541,13 +647,28 @@ impl<'a> Scanner<'a> {
             path,
             parameters,
             body,
+            code,
         });
+    }
+
+    fn span(&self, first: usize, last: usize) -> Option<Range<usize>> {
+        let start = self.spans.get(self.template.unwrap_or(first))?.start;
+        let end = self.spans.get(last).or(self.spans.last())?.end;
+        Some(start..end)
     }
 
     fn item(&mut self) {
         let Some(token) = self.peek(0) else {
             return;
         };
+        if token == "template" {
+            self.template.get_or_insert(self.at);
+            self.at += 1;
+            if self.peek(0) == Some("<") {
+                self.at = angle_end(self.tokens, self.at).map_or(self.at + 1, |end| end + 1);
+            }
+            return;
+        }
         match token {
             "}" => {
                 self.scopes.pop();
@@ -558,12 +679,6 @@ impl<'a> Scanner<'a> {
             "extern" if self.peek(1) == Some("{") => {
                 self.scopes.push(None);
                 self.at += 2;
-            }
-            "template" => {
-                self.at += 1;
-                if self.peek(0) == Some("<") {
-                    self.at = angle_end(self.tokens, self.at).map_or(self.at + 1, |end| end + 1);
-                }
             }
             "public" | "private" | "protected" if self.peek(1) == Some(":") => self.at += 2,
             "class" | "struct" | "union" => self.class(),
@@ -576,6 +691,7 @@ impl<'a> Scanner<'a> {
             }
             _ => self.declaration(),
         }
+        self.template = None;
     }
 
     fn namespace(&mut self) {
@@ -655,6 +771,8 @@ impl<'a> Scanner<'a> {
                 if self.peek(0) != Some("{") {
                     return;
                 }
+                let end = matching(self.tokens, self.at).unwrap_or(self.tokens.len());
+                let code = self.span(start, end);
                 let mut path = self.class_path();
                 if !name.is_empty() {
                     path.extend(name);
@@ -662,6 +780,7 @@ impl<'a> Scanner<'a> {
                         path: path.clone(),
                         parameters: None,
                         body: None,
+                        code,
                     });
                 }
                 self.scopes.push(Some(path));
@@ -711,6 +830,10 @@ impl<'a> Scanner<'a> {
                 return;
             }
         }
+        let tokens = self.tokens;
+        let end = matching(tokens, self.at).unwrap_or(tokens.len());
+        // An enumerator's value can follow from those before it.
+        let code = self.span(start, end);
         let mut path = self.class_path();
         if let Some(name) = name {
             path.push(name);
@@ -718,10 +841,9 @@ impl<'a> Scanner<'a> {
                 path: path.clone(),
                 parameters: None,
                 body: None,
+                code: code.clone(),
             });
         }
-        let tokens = self.tokens;
-        let end = matching(tokens, self.at).unwrap_or(tokens.len());
         let mut expect_name = true;
         let mut index = self.at + 1;
         while index < end {
@@ -738,9 +860,10 @@ impl<'a> Scanner<'a> {
                         path: enumerator,
                         parameters: None,
                         body: None,
+                        code: code.clone(),
                     });
                     if !scoped {
-                        self.declare(vec![token.to_owned()], None, None);
+                        self.declare(vec![token.to_owned()], None, None, code.clone());
                     }
                     expect_name = false;
                 }
@@ -752,15 +875,20 @@ impl<'a> Scanner<'a> {
     }
 
     fn using(&mut self) {
+        let start = self.at;
         self.at += 1;
-        if let (Some(name), Some("=")) = (
+        let alias = match (
             self.peek(0).filter(|token| is_identifier(token)),
             self.peek(1),
         ) {
-            let name = name.to_owned();
-            self.declare(vec![name], None, None);
-        }
+            (Some(name), Some("=")) => Some(name.to_owned()),
+            _ => None,
+        };
         self.skip_statement();
+        if let Some(name) = alias {
+            let code = self.span(start, self.at.saturating_sub(1));
+            self.declare(vec![name], None, None, code);
+        }
     }
 
     fn typedef(&mut self) {
@@ -781,7 +909,8 @@ impl<'a> Scanner<'a> {
                 .filter(|token| is_identifier(token)),
         };
         if let Some(name) = name.map(str::to_owned) {
-            self.declare(vec![name], None, None);
+            let code = self.span(start, end);
+            self.declare(vec![name], None, None, code);
         }
     }
 
@@ -809,7 +938,8 @@ impl<'a> Scanner<'a> {
         while let Some(token) = self.token(index) {
             match token {
                 ";" => {
-                    self.declare_variable(start, index);
+                    let code = self.span(start, index);
+                    self.declare_variable(start, index, code);
                     self.at = index + 1;
                     return;
                 }
@@ -818,14 +948,17 @@ impl<'a> Scanner<'a> {
                     return;
                 }
                 "=" => {
-                    self.declare_variable(start, index);
                     self.at = index;
                     self.skip_statement();
+                    let code = self.span(start, self.at.saturating_sub(1));
+                    self.declare_variable(start, index, code);
                     return;
                 }
                 "{" => {
-                    self.declare_variable(start, index);
-                    self.at = matching(self.tokens, index).map_or(self.tokens.len(), |end| end + 1);
+                    let end = matching(self.tokens, index);
+                    let code = self.span(start, end.unwrap_or(self.tokens.len()));
+                    self.declare_variable(start, index, code);
+                    self.at = end.map_or(self.tokens.len(), |end| end + 1);
                     if self.peek(0) == Some(";") {
                         self.at += 1;
                     }
@@ -846,7 +979,7 @@ impl<'a> Scanner<'a> {
                 "(" => {
                     if let Some(name) = name_before(&self.tokens[start..index]) {
                         self.at = index;
-                        self.function(name);
+                        self.function(start, name);
                         return;
                     }
                     index = matching(self.tokens, index).unwrap_or(self.tokens.len());
@@ -859,7 +992,7 @@ impl<'a> Scanner<'a> {
         self.at = index;
     }
 
-    fn declare_variable(&mut self, start: usize, end: usize) {
+    fn declare_variable(&mut self, start: usize, end: usize, code: Option<Range<usize>>) {
         let mut end = end;
         while end > start && self.token(end - 1) == Some("]") {
             match (start..end - 1)
@@ -878,11 +1011,11 @@ impl<'a> Scanner<'a> {
             .filter(|token| is_identifier(token) && !KEYWORDS.contains(token))
         {
             let name = name.to_owned();
-            self.declare(vec![name], None, None);
+            self.declare(vec![name], None, None, code);
         }
     }
 
-    fn function(&mut self, name: Vec<String>) {
+    fn function(&mut self, start: usize, name: Vec<String>) {
         let open = self.at;
         let Some(close) = matching(self.tokens, open) else {
             self.at = self.tokens.len();
@@ -909,7 +1042,8 @@ impl<'a> Scanner<'a> {
                 Some(":") => index = self.initializers_end(index + 1),
                 Some("{") => {
                     let end = matching(self.tokens, index).unwrap_or(self.tokens.len());
-                    self.declare(name, Some(parameters), Some(index + 1..end));
+                    let code = self.span(start, end);
+                    self.declare(name, Some(parameters), Some(index + 1..end), code);
                     self.at = end + 1;
                     while self.peek(0) == Some("catch") {
                         self.at += 1;
@@ -935,7 +1069,8 @@ impl<'a> Scanner<'a> {
                     return;
                 }
                 _ => {
-                    self.declare(name, Some(parameters), None);
+                    let code = self.span(start, index.saturating_sub(1));
+                    self.declare(name, Some(parameters), None, code);
                     self.at = index;
                     return;
                 }
@@ -1269,5 +1404,149 @@ using Callback = std::function<void(int)>;
             let name = name(name_text).unwrap_or_else(|| panic!("{name_text} reads as a name"));
             assert_eq!(kind(&declarations.find(&name)), "found", "{name_text}");
         }
+    }
+
+    fn code(source: &str, name_text: &str) -> Vec<Vec<String>> {
+        let name = name(name_text).unwrap_or_else(|| panic!("{name_text} reads as a name"));
+        Declarations::of_cpp(source).code(&name)
+    }
+
+    const PINNED: &str = "int f(int a) {\n  return a + 1;\n}\n\
+                          int f(char c) {\n  return 0;\n}\n\
+                          int g() {\n  return h();\n}\n";
+
+    #[test]
+    fn a_names_code_holds_where_only_comments_and_spaces_change() {
+        let moved = "int f(int  a)\n{\n  // A comment.\n  return a+1;\n}\n\
+                     int f(char c) {\n  return 0;\n}\n\
+                     int g() {\n  return h();\n}\n";
+
+        for name_text in ["f()", "f(int a)", "g()", "h in g()"] {
+            assert_eq!(
+                code(PINNED, name_text),
+                code(moved, name_text),
+                "{name_text}"
+            );
+        }
+        assert_eq!(
+            code("#define MAX 4096 // bytes\n", "MAX"),
+            code("#define MAX  4096 /* octets */\n", "MAX")
+        );
+    }
+
+    #[test]
+    fn a_names_code_changes_with_its_declaration() {
+        let cases = [
+            (
+                "a changed body",
+                "f(int a)",
+                "int f(int a) {\n  return a + 2;\n}\nint f(char c) {\n  return 0;\n}\n\
+                 int g() {\n  return h();\n}\n",
+            ),
+            (
+                "a changed parameter",
+                "f(int a)",
+                "int f(int a, int b) {\n  return a + 1;\n}\nint f(char c) {\n  return 0;\n}\n\
+                 int g() {\n  return h();\n}\n",
+            ),
+            (
+                "a changed function that a name is in",
+                "h in g()",
+                "int f(int a) {\n  return a + 1;\n}\nint f(char c) {\n  return 0;\n}\n\
+                 int g() {\n  return h() + 1;\n}\n",
+            ),
+            (
+                "a name no longer declared",
+                "g()",
+                "int f(int a) {\n  return a + 1;\n}\nint f(char c) {\n  return 0;\n}\n",
+            ),
+        ];
+        for (case, name_text, moved) in cases {
+            assert_ne!(code(PINNED, name_text), code(moved, name_text), "{case}");
+        }
+    }
+
+    #[test]
+    fn a_names_code_changes_with_any_declaration_it_names() {
+        let pinned = "#define MAX 4096\n\
+                      const int LIMIT = 1 << 15;\n\
+                      enum class Kind { A, B };\n\
+                      struct Point { int x; };\n\
+                      using Alias = int;\n\
+                      int32 f(int a) {\n  return a;\n}\n\
+                      template <class T = int>\nT g() {\n  return T();\n}\n";
+        let cases = [
+            ("a macro's value", "MAX", pinned.replace("4096", "8192")),
+            (
+                "a constant's value",
+                "LIMIT",
+                pinned.replace("<< 15", "<< 16"),
+            ),
+            (
+                "an enum's enumerators",
+                "Kind",
+                pinned.replace("A, B", "A, B, C"),
+            ),
+            (
+                "an enumerator's enum",
+                "Kind::A",
+                pinned.replace("A, B", "A, B, C"),
+            ),
+            (
+                "a class's fields",
+                "Point",
+                pinned.replace("int x;", "int x; int y;"),
+            ),
+            (
+                "an alias's type",
+                "Alias",
+                pinned.replace("= int;", "= long;"),
+            ),
+            (
+                "a function's return type",
+                "f()",
+                pinned.replace("int32 f", "int64 f"),
+            ),
+            (
+                "a template's parameters",
+                "g()",
+                pinned.replace("T = int", "T = long"),
+            ),
+        ];
+        for (case, name_text, moved) in cases {
+            assert_ne!(code(pinned, name_text), code(&moved, name_text), "{case}");
+        }
+    }
+
+    #[test]
+    fn a_names_code_changes_with_a_string_in_it() {
+        let pinned = "Status f() {\n  return Status::Error(400, \"Text must be non-empty\");\n}\n";
+        let moved = "Status f() {\n  return Status::Error(400, \"Text is empty\");\n}\n";
+
+        assert_ne!(code(pinned, "f()"), code(moved, "f()"));
+        assert_ne!(
+            code("#define URL \"https://a.example\"\n", "URL"),
+            code("#define URL \"https://b.example\"\n", "URL")
+        );
+    }
+
+    #[test]
+    fn a_names_code_holds_where_only_an_overload_its_parameters_rule_out_changes() {
+        let moved = "int f(int a) {\n  return a + 1;\n}\n\
+                     int f(char c) {\n  return 1;\n}\n\
+                     int g() {\n  return h();\n}\n";
+
+        assert_eq!(code(PINNED, "f(int a)"), code(moved, "f(int a)"));
+        assert_ne!(code(PINNED, "f()"), code(moved, "f()"));
+    }
+
+    #[test]
+    fn a_tl_types_code_changes_with_each_of_its_constructors() {
+        let pinned = Declarations::of_tl("a x:int = T;\n");
+        let moved = Declarations::of_tl("a x:int = T;\nb y:string = T;\n");
+        let name_of = |text: &str| name(text).unwrap_or_else(|| panic!("{text} reads as a name"));
+
+        assert_eq!(pinned.code(&name_of("a")), moved.code(&name_of("a")));
+        assert_ne!(pinned.code(&name_of("T")), moved.code(&name_of("T")));
     }
 }

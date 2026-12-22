@@ -172,18 +172,12 @@ impl Upstream {
                     .ok_or(Error::NoProject)?;
                 self.checkout.join(folder)
             }
-            Cited::Name(_) | Cited::Unreadable(_) if citation.path.starts_with(BOT_API_PREFIX) => {
-                self.checkout.clone()
+            Cited::Name(_) | Cited::Unreadable(_) => {
+                self.checkout.join(project_folder(&citation.path))
             }
-            Cited::Name(_) | Cited::Unreadable(_) => self.checkout.join("td"),
         };
-        // A path that leaves its project's folder names no pinned file.
-        let relative = Path::new(&citation.path);
-        let contained = relative
-            .components()
-            .all(|component| matches!(component, Component::Normal(_)));
-        let path = root.join(relative);
-        if !contained || !path.is_file() {
+        let path = root.join(&citation.path);
+        if !stays_in_its_folder(&citation.path) || !path.is_file() {
             return Err(Error::NoFile);
         }
 
@@ -210,16 +204,25 @@ impl Upstream {
                 path: path.to_owned(),
                 source,
             })?;
-            let source = String::from_utf8_lossy(&bytes);
-            let declarations = if path.extension().is_some_and(|extension| extension == "tl") {
-                Declarations::of_tl(&source)
-            } else {
-                Declarations::of_cpp(&source)
-            };
+            let declarations = Declarations::of(path, &String::from_utf8_lossy(&bytes));
             self.files.insert(path.to_owned(), declarations);
         }
         self.files.get(path).ok_or(Error::NoName)
     }
+}
+
+pub(crate) fn project_folder(path: &str) -> &'static str {
+    if path.starts_with(BOT_API_PREFIX) {
+        ""
+    } else {
+        "td"
+    }
+}
+
+pub(crate) fn stays_in_its_folder(path: &str) -> bool {
+    Path::new(path)
+        .components()
+        .all(|component| matches!(component, Component::Normal(_)))
 }
 
 #[derive(Default)]
