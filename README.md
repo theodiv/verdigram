@@ -7,13 +7,6 @@ Catch a refused or altered message before your bot sends it.
 
 ---
 
-## Status
-
-Pre-release: Verdigram is in development and nothing is published. The first
-release is `0.1.0`; the
-[changelog](https://github.com/theodiv/verdigram/blob/main/CHANGELOG.md) records
-every change until then.
-
 ## Overview
 
 Verdigram tells a Telegram bot, before it sends, what the Bot API server does
@@ -54,6 +47,30 @@ assert_eq!(accepted.text(), "Hello,\nworld");
 
 Rust 1.85 or later. The library has no runtime dependencies, and the command,
 which the default `cli` feature builds, parses its arguments with clap.
+
+## Installation
+
+Add the library; `--no-default-features` leaves out the command and its clap
+dependency:
+
+```bash
+cargo add verdigram --no-default-features
+```
+
+Install the `verdigram` command:
+
+```bash
+cargo install verdigram --locked
+```
+
+## Quick Start
+
+Check a text as `sendMessage` takes it:
+
+```console
+$ printf 'Hello, world' | verdigram --method sendMessage
+{"ok":true,"text":"Hello, world","entities":[],"marks":[]}
+```
 
 ## Documentation
 

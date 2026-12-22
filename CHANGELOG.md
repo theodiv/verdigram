@@ -7,6 +7,8 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-22
+
 ### Added
 
 - Add `check`, which gives the pinned Bot API server's verdict on
@@ -21,3 +23,6 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   JSON line.
 - Add `MarkKind::as_str` and `DependsOn::as_str`, the names a verdict line gives
   a mark's kind and the party it depends on.
+
+[Unreleased]: https://github.com/theodiv/verdigram/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/theodiv/verdigram/releases/tag/v0.1.0
