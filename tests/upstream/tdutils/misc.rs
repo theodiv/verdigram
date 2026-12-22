@@ -5,8 +5,61 @@
 // (arseny30@gmail.com) 2014-2026. Distributed under the Boost Software License,
 // Version 1.0; see LICENSE-BOOST.
 
+use crate::tdutils::algorithm::remove_if;
 use crate::tdutils::strings::{full_split, split, to_integer, to_integer_safe};
 use crate::tdutils::utf8::check_utf8;
+
+// Ported from tdutils/test/misc.cpp, test_remove_if().
+fn test_remove_if(v: &[i32], func: impl Fn(&i32) -> bool, expected: &[i32]) {
+    let mut removed = v.to_vec();
+    remove_if(&mut removed, func);
+    assert_eq!(expected, removed, "{v:?}");
+}
+
+// Ported from tdutils/test/misc.cpp, TEST(Misc, remove_if).
+#[test]
+fn misc_remove_if() {
+    let odd = |x: &i32| x % 2 == 1;
+    let even = |x: &i32| x % 2 == 0;
+    let all = |_: &i32| true;
+    let none = |_: &i32| false;
+
+    let mut v = vec![1, 2, 3, 4, 5, 6];
+    test_remove_if(&v, odd, &[2, 4, 6]);
+    test_remove_if(&v, even, &[1, 3, 5]);
+    test_remove_if(&v, all, &[]);
+    test_remove_if(&v, none, &v);
+
+    v = vec![1, 3, 5, 2, 4, 6];
+    test_remove_if(&v, odd, &[2, 4, 6]);
+    test_remove_if(&v, even, &[1, 3, 5]);
+    test_remove_if(&v, all, &[]);
+    test_remove_if(&v, none, &v);
+
+    v.clear();
+    test_remove_if(&v, odd, &v);
+    test_remove_if(&v, even, &v);
+    test_remove_if(&v, all, &v);
+    test_remove_if(&v, none, &v);
+
+    v.push(-1);
+    test_remove_if(&v, odd, &v);
+    test_remove_if(&v, even, &v);
+    test_remove_if(&v, all, &[]);
+    test_remove_if(&v, none, &v);
+
+    v[0] = 1;
+    test_remove_if(&v, odd, &[]);
+    test_remove_if(&v, even, &v);
+    test_remove_if(&v, all, &[]);
+    test_remove_if(&v, none, &v);
+
+    v[0] = 2;
+    test_remove_if(&v, odd, &v);
+    test_remove_if(&v, even, &[]);
+    test_remove_if(&v, all, &[]);
+    test_remove_if(&v, none, &v);
+}
 
 // Ported from tdutils/test/misc.cpp, TEST(Misc, to_integer), without its
 // checks of unsigned and 16-bit types.
