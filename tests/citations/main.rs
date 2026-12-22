@@ -4,6 +4,7 @@
 mod support;
 
 mod citations;
+mod declarations;
 
 use std::fs;
 use std::io;
