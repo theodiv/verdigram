@@ -17,6 +17,7 @@ fn each_line_the_corpus_records_is_the_references_answer() {
         .map(|case| Request {
             method: &case.method,
             field: &case.field,
+            entities: &case.entities,
         })
         .collect();
 

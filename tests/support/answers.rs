@@ -1,13 +1,15 @@
 use std::error;
 use std::fmt;
 
-use verdigram::Verdict;
+use verdigram::{Entity, Verdict};
 
 /// The part of a verdict the reference answers with.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Answer {
     Accepted {
         text: String,
+        /// Each entity's fields, in the order the server writes them.
+        entities: Vec<Vec<(String, Json)>>,
     },
     Refused {
         error_code: i64,
@@ -20,6 +22,7 @@ impl Answer {
         match verdict {
             Verdict::Accepted(accepted) => Self::Accepted {
                 text: accepted.text().to_owned(),
+                entities: accepted.entities().iter().map(fields).collect(),
             },
             Verdict::Refused(refused) => Self::Refused {
                 error_code: refused.error_code().into(),
@@ -28,9 +31,8 @@ impl Answer {
         }
     }
 
-    /// Reads the reference's line, without its line feed: an acceptance
-    /// holding no entity or a refusal, each with its keys in the order the
-    /// server writes them.
+    /// Reads the reference's line, without its line feed: an acceptance or a
+    /// refusal, each with its keys in the order the server writes them.
     pub(crate) fn of_line(line: &[u8]) -> Result<Self, LineError> {
         let mut reader = Reader { bytes: line, at: 0 };
         let value = reader.value()?;
@@ -50,7 +52,17 @@ impl Answer {
                 ("ok", Json::Bool(true)),
                 ("text", Json::String(text)),
                 ("entities", Json::Array(entities)),
-            ] if entities.is_empty() => Ok(Self::Accepted { text: text.clone() }),
+            ] => Ok(Self::Accepted {
+                text: text.clone(),
+                entities: entities
+                    .iter()
+                    .enumerate()
+                    .map(|(index, entity)| match entity {
+                        Json::Object(fields) => Ok(fields.clone()),
+                        _ => Err(LineError::Entity { index }),
+                    })
+                    .collect::<Result<_, _>>()?,
+            }),
             [
                 ("ok", Json::Bool(false)),
                 ("error_code", Json::Number(error_code)),
@@ -58,13 +70,6 @@ impl Answer {
             ] => Ok(Self::Refused {
                 error_code: *error_code,
                 description: description.clone(),
-            }),
-            [
-                ("ok", Json::Bool(true)),
-                ("text", Json::String(_)),
-                ("entities", Json::Array(entities)),
-            ] => Err(LineError::Entities {
-                count: entities.len(),
             }),
             // The keys alone, since a value can hold a whole text.
             _ => Err(LineError::Keys {
@@ -87,7 +92,7 @@ impl Answer {
 pub(crate) enum LineError {
     Syntax { at: usize, wanted: String },
     NoObject,
-    Entities { count: usize },
+    Entity { index: usize },
     Keys { keys: Vec<String> },
 }
 
@@ -96,8 +101,8 @@ impl fmt::Display for LineError {
         match self {
             Self::Syntax { at, wanted } => write!(f, "{wanted} expected at byte {at}"),
             Self::NoObject => f.write_str("the line holds no object"),
-            Self::Entities { count } => {
-                write!(f, "the line accepts the text with {count} entities")
+            Self::Entity { index } => {
+                write!(f, "the line's entity {index} holds no object")
             }
             Self::Keys { keys } => {
                 write!(f, "the line holds another object, of the keys {keys:?}")
@@ -110,13 +115,56 @@ impl error::Error for LineError {}
 
 /// A value of the JSON the reference writes, which holds no null and no
 /// fraction.
-#[derive(Debug)]
-enum Json {
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Json {
     Bool(bool),
     Number(i64),
     String(String),
     Array(Vec<Json>),
     Object(Vec<(String, Json)>),
+}
+
+/// Returns an entity's fields in the order the server writes them.
+fn fields(entity: &Entity) -> Vec<(String, Json)> {
+    let mut fields = vec![
+        ("offset".to_owned(), Json::Number(entity.offset().into())),
+        ("length".to_owned(), Json::Number(entity.length().into())),
+        (
+            "type".to_owned(),
+            Json::String(entity.kind().as_str().to_owned()),
+        ),
+    ];
+    let string = |key: &str, value: &str| (key.to_owned(), Json::String(value.to_owned()));
+    fields.extend(
+        entity
+            .language()
+            .map(|language| string("language", language)),
+    );
+    fields.extend(entity.url().map(|url| string("url", url)));
+    // The reference's driver stops on a text mention it reads back, so no line
+    // holds the server's form of a user.
+    fields.extend(entity.user_id().map(|user_id| {
+        (
+            "user".to_owned(),
+            Json::Object(vec![("id".to_owned(), Json::Number(user_id))]),
+        )
+    }));
+    fields.extend(
+        entity
+            .custom_emoji_id()
+            .map(|custom_emoji_id| string("custom_emoji_id", custom_emoji_id)),
+    );
+    fields.extend(
+        entity
+            .unix_time()
+            .map(|unix_time| ("unix_time".to_owned(), Json::Number(unix_time.into()))),
+    );
+    fields.extend(
+        entity
+            .date_time_format()
+            .map(|format| string("date_time_format", format)),
+    );
+    fields
 }
 
 /// Reads JSON as the reference writes it, with no space between its tokens.
@@ -297,7 +345,42 @@ mod tests {
         assert_eq!(
             answer,
             Answer::Accepted {
-                text: "\"\\/\u{8}\u{c}\n\r\t\u{e9}\u{1f600}a".to_owned()
+                text: "\"\\/\u{8}\u{c}\n\r\t\u{e9}\u{1f600}a".to_owned(),
+                entities: Vec::new(),
+            }
+        );
+    }
+
+    #[test]
+    fn an_acceptances_entities_read_as_their_fields_in_the_order_written() {
+        let line = concat!(
+            r#"{"ok":true,"text":"ab","entities":["#,
+            r#"{"offset":0,"length":1,"type":"bold"},"#,
+            r#"{"offset":1,"length":1,"type":"text_link","url":"https://a"}]}"#
+        )
+        .as_bytes();
+
+        let answer = Answer::of_line(line).expect("an acceptance");
+
+        let field = |key: &str, value: Json| (key.to_owned(), value);
+        let string = |text: &str| Json::String(text.to_owned());
+        assert_eq!(
+            answer,
+            Answer::Accepted {
+                text: "ab".to_owned(),
+                entities: vec![
+                    vec![
+                        field("offset", Json::Number(0)),
+                        field("length", Json::Number(1)),
+                        field("type", string("bold")),
+                    ],
+                    vec![
+                        field("offset", Json::Number(1)),
+                        field("length", Json::Number(1)),
+                        field("type", string("text_link")),
+                        field("url", string("https://a")),
+                    ],
+                ],
             }
         );
     }
@@ -323,9 +406,9 @@ mod tests {
         type Case = (&'static str, &'static [u8], fn(&LineError) -> bool);
         let cases: [Case; 8] = [
             (
-                "an acceptance with an entity",
-                br#"{"ok":true,"text":"a","entities":[{}]}"#,
-                |err| matches!(err, LineError::Entities { count: 1 }),
+                "an entity that is no object",
+                br#"{"ok":true,"text":"a","entities":[{},1]}"#,
+                |err| matches!(err, LineError::Entity { index: 1 }),
             ),
             (
                 "keys in another order",
@@ -366,16 +449,63 @@ mod tests {
 
     #[test]
     fn a_verdict_reads_as_the_answer_the_reference_gives_it() {
-        for (case, field, expected) in [
+        let field = |key: &str, value: Json| (key.to_owned(), value);
+        let string = |text: &str| Json::String(text.to_owned());
+        for (case, text, entities, expected) in [
             (
                 "an accepted text",
                 b"  Hello  ".as_slice(),
+                b"".as_slice(),
                 Answer::Accepted {
                     text: "Hello".to_owned(),
+                    entities: Vec::new(),
+                },
+            ),
+            (
+                "an accepted text with each field a verdict's entity holds",
+                b"abcd".as_slice(),
+                concat!(
+                    r#"[{"type":"pre","offset":0,"length":1,"language":"rust"},"#,
+                    r#"{"type":"text_link","offset":1,"length":1,"url":"https://a.example/"},"#,
+                    r#"{"type":"custom_emoji","offset":2,"length":1,"custom_emoji_id":"-5"},"#,
+                    r#"{"type":"date_time","offset":3,"length":1,"unix_time":1767225600,"#,
+                    r#""date_time_format":"t"}]"#
+                )
+                .as_bytes(),
+                Answer::Accepted {
+                    text: "abcd".to_owned(),
+                    entities: vec![
+                        vec![
+                            field("offset", Json::Number(0)),
+                            field("length", Json::Number(1)),
+                            field("type", string("pre")),
+                            field("language", string("rust")),
+                        ],
+                        vec![
+                            field("offset", Json::Number(1)),
+                            field("length", Json::Number(1)),
+                            field("type", string("text_link")),
+                            field("url", string("https://a.example/")),
+                        ],
+                        vec![
+                            field("offset", Json::Number(2)),
+                            field("length", Json::Number(1)),
+                            field("type", string("custom_emoji")),
+                            field("custom_emoji_id", string("-5")),
+                        ],
+                        vec![
+                            field("offset", Json::Number(3)),
+                            field("length", Json::Number(1)),
+                            field("type", string("date_time")),
+                            field("unix_time", Json::Number(1_767_225_600)),
+                            field("date_time_format", string("t")),
+                        ],
+                    ],
                 },
             ),
             (
                 "a refused text",
+                b"",
                 b"",
                 Answer::Refused {
                     error_code: 400,
@@ -383,7 +513,7 @@ mod tests {
                 },
             ),
         ] {
-            let verdict = check(&Request::new(Method::SendMessage, field));
+            let verdict = check(&Request::new(Method::SendMessage, text).entities(entities));
 
             assert_eq!(Answer::of_verdict(&verdict), expected, "{case}");
         }
@@ -393,6 +523,7 @@ mod tests {
     fn an_excerpt_keeps_the_first_200_characters_of_the_answers_form() {
         let answer = Answer::Accepted {
             text: "a".repeat(300),
+            entities: Vec::new(),
         };
 
         let excerpt = answer.excerpt();

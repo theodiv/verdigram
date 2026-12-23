@@ -2,9 +2,9 @@
 //!
 //! It tells a Telegram bot, before it sends, what the pinned Bot API server
 //! does with a formatted-text field: refuses it, with the error the bot would
-//! get, or accepts it, with the text the bot reads back. It serves the test
-//! suites of bots and of the libraries that build their messages, and it sends
-//! nothing.
+//! get, or accepts it, with the text and the entities the bot reads back. It
+//! serves the test suites of bots and of the libraries that build their
+//! messages, and it sends nothing.
 //!
 //! # Examples
 //!
@@ -46,7 +46,7 @@ mod verdict;
 
 pub use check::{Method, PIN, Pin, Request, check};
 pub use error::Error;
-pub use verdict::{Accepted, DependsOn, Mark, MarkKind, Refused, Verdict};
+pub use verdict::{Accepted, DependsOn, Entity, EntityKind, Mark, MarkKind, Refused, Verdict};
 
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]

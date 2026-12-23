@@ -2,7 +2,9 @@ use std::str::FromStr;
 
 use crate::error::Error;
 use crate::pins::{BOT_API_COMMIT, BOT_API_VERSION, TDLIB_COMMIT, TDLIB_VERSION};
-use crate::server::client::{JsonMessage, fail_query_with_error, process_send_message_query};
+use crate::server::client::{
+    JsonEntity, JsonMessage, fail_query_with_error, process_send_message_query,
+};
 use crate::server::query::Query;
 use crate::tdlib::dialog_id::DialogId;
 use crate::tdlib::message_content::get_message_content_text;
@@ -17,7 +19,7 @@ use crate::tdlib::user_id::UserId;
 use crate::tdlib::user_manager::UserManager;
 use crate::tdutils::status::Status;
 use crate::tdutils::utf8::utf8_utf16_length;
-use crate::verdict::{Accepted, Mark, MarkKind, Refused, Verdict};
+use crate::verdict::{Accepted, Entity, EntityKind, Mark, MarkKind, Refused, Verdict};
 
 /// The pins of the code that decides each verdict.
 pub const PIN: Pin = Pin {
@@ -28,6 +30,22 @@ pub const PIN: Pin = Pin {
 };
 
 const METHODS: [(Method, &str); 1] = [(Method::SendMessage, "sendMessage")];
+
+const ENTITY_KINDS: [EntityKind; 13] = [
+    EntityKind::Bold,
+    EntityKind::Italic,
+    EntityKind::Underline,
+    EntityKind::Strikethrough,
+    EntityKind::Spoiler,
+    EntityKind::Code,
+    EntityKind::Pre,
+    EntityKind::TextLink,
+    EntityKind::TextMention,
+    EntityKind::CustomEmoji,
+    EntityKind::Blockquote,
+    EntityKind::ExpandableBlockquote,
+    EntityKind::DateTime,
+];
 
 /// The longest `text` the Bot API's documentation lets `sendMessage` send, in
 /// the UTF-16 code units Telegram's servers count.
@@ -88,25 +106,62 @@ impl FromStr for Method {
     }
 }
 
-/// A request of a method, its formatted-text field as the server holds it once
-/// its HTTP layer has decoded the request, and each other parameter at its
-/// default.
+/// A request of a method: its formatted-text field and the field's entities,
+/// each as the server holds it once its HTTP layer has decoded the request,
+/// and each other parameter at its default.
 #[derive(Clone, Debug)]
 pub struct Request<'a> {
     method: Method,
     field: &'a [u8],
+    entities: &'a [u8],
 }
 
 impl<'a> Request<'a> {
-    /// Returns a request of `method` whose formatted-text field holds `field`.
+    /// Returns a request of `method` whose formatted-text field holds `field`,
+    /// without entities.
     pub fn new(method: Method, field: &'a [u8]) -> Self {
-        Self { method, field }
+        Self {
+            method,
+            field,
+            entities: &[],
+        }
+    }
+
+    /// Returns the request with the field's entities, the JSON array of the
+    /// parameter beside the field, such as `entities` beside `sendMessage`'s
+    /// `text`.
+    ///
+    /// The server ignores entities that are not a JSON array.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use verdigram::{EntityKind, Method, Request, Verdict, check};
+    ///
+    /// let request = Request::new(Method::SendMessage, b"Hello, world")
+    ///     .entities(br#"[{"type":"bold","offset":0,"length":5}]"#);
+    /// let Verdict::Accepted(accepted) = check(&request) else {
+    ///     panic!("the server refuses the entities");
+    /// };
+    /// let bold = &accepted.entities()[0];
+    /// assert_eq!(
+    ///     (bold.kind(), bold.offset(), bold.length()),
+    ///     (EntityKind::Bold, 0, 5)
+    /// );
+    /// ```
+    #[must_use]
+    pub fn entities(mut self, entities: &'a [u8]) -> Self {
+        self.entities = entities;
+        self
     }
 }
 
-fn send_message(field: &[u8]) -> Verdict {
+fn send_message(field: &[u8], entities: &[u8]) -> Verdict {
     let query = Query {
-        args: vec![(b"text".as_slice(), field)],
+        args: vec![
+            (b"text".as_slice(), field),
+            (b"entities".as_slice(), entities),
+        ],
     };
 
     // The handler's error leaves through the server's dispatch
@@ -141,12 +196,41 @@ fn send_message(field: &[u8]) -> Verdict {
     let mut m = Message::new(content.content);
     on_update_sent_text_message(&td, &mut m, entities);
     let message = get_message_object(&td, &m);
-    let text = JsonMessage { message: &message }.store();
+    let (text, json_entities) = JsonMessage { message: &message }.store();
     // TDLib refuses a text that is not UTF-8, so nothing is replaced.
     Verdict::Accepted(Accepted::new(
         String::from_utf8_lossy(text).into_owned(),
+        json_entities
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(entity)
+            .collect(),
         marks,
     ))
+}
+
+fn entity(json_entity: JsonEntity) -> Option<Entity> {
+    // The read-back skips each entity TDLib finds, so the server writes only
+    // the kinds a bot sets (td/telegram/MessagesManager.cpp,
+    // MessagesManager::on_update_sent_text_message()).
+    let kind = ENTITY_KINDS
+        .into_iter()
+        .find(|kind| kind.as_str().as_bytes() == json_entity.r#type)?;
+    // TDLib refuses a string of an entity that is not UTF-8, so nothing is
+    // replaced.
+    let string =
+        |bytes: Option<Vec<u8>>| bytes.map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+    Some(Entity {
+        kind,
+        offset: json_entity.offset,
+        length: json_entity.length,
+        url: string(json_entity.url),
+        user_id: json_entity.user,
+        language: string(json_entity.language),
+        custom_emoji_id: string(json_entity.custom_emoji_id),
+        unix_time: json_entity.unix_time,
+        date_time_format: string(json_entity.date_time_format),
+    })
 }
 
 /// Returns TDLib as the server runs it.
@@ -221,15 +305,13 @@ fn refused(status: &Status) -> Verdict {
 #[must_use]
 pub fn check(request: &Request<'_>) -> Verdict {
     match request.method {
-        Method::SendMessage => send_message(request.field),
+        Method::SendMessage => send_message(request.field, request.entities),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tdlib::message_entity::get_formatted_text;
-    use crate::tdlib::td_api;
 
     #[test]
     fn echo_sends_back_a_mention_in_the_form_a_message_holds() {
@@ -281,23 +363,28 @@ mod tests {
     }
 
     #[test]
-    fn td_refuses_a_mention_of_user_0() {
-        let text = td_api::FormattedText {
-            text: b"a".to_vec(),
-            entities: vec![Some(td_api::TextEntity {
-                offset: 0,
-                length: 1,
-                r#type: Some(td_api::TextEntityType::TextEntityTypeMentionName { user_id: 0 }),
-            })],
+    fn entity_gives_a_text_mention_the_id_of_its_user() {
+        let json_entity = JsonEntity {
+            offset: 0,
+            length: 3,
+            r#type: b"text_mention",
+            user: Some(7),
+            ..JsonEntity::default()
         };
-        let dialog_id = DialogId::from(UserId::new(CHAT_USER_ID));
-
-        let status = get_formatted_text(&td(), dialog_id, Some(text), false, false, None)
-            .expect_err("a mention of user 0");
 
         assert_eq!(
-            (status.code(), status.message()),
-            (400, b"User not found".as_slice())
+            entity(json_entity),
+            Some(Entity {
+                kind: EntityKind::TextMention,
+                offset: 0,
+                length: 3,
+                url: None,
+                user_id: Some(7),
+                language: None,
+                custom_emoji_id: None,
+                unix_time: None,
+                date_time_format: None,
+            })
         );
     }
 }

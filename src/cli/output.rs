@@ -8,9 +8,9 @@ pub(crate) fn verdict_line(verdict: &Verdict) -> String {
         Verdict::Accepted(accepted) => {
             line.push_str("{\"ok\":true,\"text\":");
             push_string(&mut line, accepted.text());
-            // A check takes neither a parse mode nor entities, and leaves out
-            // the entities the server finds in a text, so an acceptance holds
-            // none.
+            // The program passes neither a parse mode nor entities, and a check
+            // leaves out the entities the server finds in a text, so an
+            // acceptance holds none.
             line.push_str(",\"entities\":[]");
             push_marks(&mut line, accepted.marks());
         }

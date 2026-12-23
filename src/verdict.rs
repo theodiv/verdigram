@@ -12,12 +12,17 @@ pub enum Verdict {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Accepted {
     text: String,
+    entities: Vec<Entity>,
     marks: Vec<Mark>,
 }
 
 impl Accepted {
-    pub(crate) fn new(text: String, marks: Vec<Mark>) -> Self {
-        Self { text, marks }
+    pub(crate) fn new(text: String, entities: Vec<Entity>, marks: Vec<Mark>) -> Self {
+        Self {
+            text,
+            entities,
+            marks,
+        }
     }
 
     /// Returns the text the bot reads back.
@@ -25,10 +30,139 @@ impl Accepted {
         &self.text
     }
 
+    /// Returns the entities the bot reads back, in the order the server writes
+    /// them.
+    pub fn entities(&self) -> &[Entity] {
+        &self.entities
+    }
+
     /// Returns each point of the verdict that the pinned code leaves to
     /// another party, in no particular order.
     pub fn marks(&self) -> &[Mark] {
         &self.marks
+    }
+}
+
+/// An entity of the text the bot reads back, as the Bot API gives it.
+///
+/// A method that reads a field of one kind alone, such as [`url`](Self::url),
+/// returns `None` for every other kind.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Entity {
+    pub(crate) kind: EntityKind,
+    pub(crate) offset: i32,
+    pub(crate) length: i32,
+    pub(crate) url: Option<String>,
+    pub(crate) user_id: Option<i64>,
+    pub(crate) language: Option<String>,
+    pub(crate) custom_emoji_id: Option<String>,
+    pub(crate) unix_time: Option<i32>,
+    pub(crate) date_time_format: Option<String>,
+}
+
+impl Entity {
+    /// Returns what the entity marks the text as.
+    pub fn kind(&self) -> EntityKind {
+        self.kind
+    }
+
+    /// Returns where the entity starts, in UTF-16 code units from the text's
+    /// start.
+    pub fn offset(&self) -> i32 {
+        self.offset
+    }
+
+    /// Returns the entity's length, in UTF-16 code units.
+    pub fn length(&self) -> i32 {
+        self.length
+    }
+
+    /// Returns the URL a [`TextLink`](EntityKind::TextLink) opens.
+    pub fn url(&self) -> Option<&str> {
+        self.url.as_deref()
+    }
+
+    /// Returns the ID of the user a [`TextMention`](EntityKind::TextMention)
+    /// names.
+    pub fn user_id(&self) -> Option<i64> {
+        self.user_id
+    }
+
+    /// Returns the programming language a [`Pre`](EntityKind::Pre) names, and
+    /// `None` for one that names none.
+    pub fn language(&self) -> Option<&str> {
+        self.language.as_deref()
+    }
+
+    /// Returns the ID of a [`CustomEmoji`](EntityKind::CustomEmoji)'s emoji, a
+    /// signed decimal integer, as the Bot API writes it.
+    pub fn custom_emoji_id(&self) -> Option<&str> {
+        self.custom_emoji_id.as_deref()
+    }
+
+    /// Returns the Unix time a [`DateTime`](EntityKind::DateTime) shows.
+    pub fn unix_time(&self) -> Option<i32> {
+        self.unix_time
+    }
+
+    /// Returns the format a [`DateTime`](EntityKind::DateTime) shows its time
+    /// in, such as `wDT`, and an empty string where it names none.
+    pub fn date_time_format(&self) -> Option<&str> {
+        self.date_time_format.as_deref()
+    }
+}
+
+/// What an entity marks its text as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum EntityKind {
+    /// Bold text.
+    Bold,
+    /// Italic text.
+    Italic,
+    /// Underlined text.
+    Underline,
+    /// Struck-through text.
+    Strikethrough,
+    /// Text hidden as a spoiler.
+    Spoiler,
+    /// Monospaced text within a line.
+    Code,
+    /// A block of monospaced text.
+    Pre,
+    /// Text that opens a URL.
+    TextLink,
+    /// Text that mentions a user by their ID.
+    TextMention,
+    /// A custom emoji.
+    CustomEmoji,
+    /// A quotation.
+    Blockquote,
+    /// A collapsible quotation.
+    ExpandableBlockquote,
+    /// A date and time.
+    DateTime,
+}
+
+impl EntityKind {
+    /// Returns the kind's name, such as `text_link`, as the Bot API writes it
+    /// in an entity's `type`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Bold => "bold",
+            Self::Italic => "italic",
+            Self::Underline => "underline",
+            Self::Strikethrough => "strikethrough",
+            Self::Spoiler => "spoiler",
+            Self::Code => "code",
+            Self::Pre => "pre",
+            Self::TextLink => "text_link",
+            Self::TextMention => "text_mention",
+            Self::CustomEmoji => "custom_emoji",
+            Self::Blockquote => "blockquote",
+            Self::ExpandableBlockquote => "expandable_blockquote",
+            Self::DateTime => "date_time",
+        }
     }
 }
 
