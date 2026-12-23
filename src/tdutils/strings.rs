@@ -153,6 +153,18 @@ pub(crate) fn to_integer_safe<T: Signed>(str: &[u8]) -> Result<T> {
     Ok(res)
 }
 
+// Ported from tdutils/td/utils/misc.h, hex_to_int().
+pub(crate) fn hex_to_int(c: u8) -> i32 {
+    if is_digit(c) {
+        return i32::from(c.wrapping_sub(b'0'));
+    }
+    let c = c | 0x20;
+    if (b'a'..=b'f').contains(&c) {
+        return i32::from(c.wrapping_sub(b'a').wrapping_add(10));
+    }
+    16
+}
+
 // Ported from tdutils/td/utils/misc.cpp, get_to_integer_safe_error().
 fn get_to_integer_safe_error(str: &[u8]) -> Status {
     if !check_utf8(str) {
