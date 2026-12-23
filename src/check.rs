@@ -36,6 +36,11 @@ const TEXT_LENGTH_MAX: usize = 4096;
 // Any user's private chat would do, since the chat changes no verdict.
 const CHAT_USER_ID: i64 = 1_234_567_890;
 
+// Any other valid ID would do for the bot, since no verdict depends on its
+// value, and a login always leaves a valid one
+// (td/telegram/AuthManager.cpp, AuthManager::on_get_authorization()).
+const BOT_USER_ID: i64 = 987_654_321;
+
 /// The releases and the commits of the Bot API server and of the TDLib it runs.
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
@@ -149,8 +154,7 @@ fn td() -> Td {
     Td {
         option_manager: OptionManager,
         user_manager: UserManager {
-            // TDLib learns its own user ID from Telegram's servers alone.
-            my_id: UserId::default(),
+            my_id: UserId::new(BOT_USER_ID),
         },
     }
 }
@@ -224,6 +228,8 @@ pub fn check(request: &Request<'_>) -> Verdict {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tdlib::message_entity::get_formatted_text;
+    use crate::tdlib::td_api;
 
     #[test]
     fn echo_sends_back_a_mention_in_the_form_a_message_holds() {
@@ -271,6 +277,27 @@ mod tests {
                     length: 1,
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn td_refuses_a_mention_of_user_0() {
+        let text = td_api::FormattedText {
+            text: b"a".to_vec(),
+            entities: vec![Some(td_api::TextEntity {
+                offset: 0,
+                length: 1,
+                r#type: Some(td_api::TextEntityType::TextEntityTypeMentionName { user_id: 0 }),
+            })],
+        };
+        let dialog_id = DialogId::from(UserId::new(CHAT_USER_ID));
+
+        let status = get_formatted_text(&td(), dialog_id, Some(text), false, false, None)
+            .expect_err("a mention of user 0");
+
+        assert_eq!(
+            (status.code(), status.message()),
+            (400, b"User not found".as_slice())
         );
     }
 }
