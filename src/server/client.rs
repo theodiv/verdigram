@@ -6,7 +6,8 @@
 // Version 1.0; see LICENSE-BOOST.
 
 use crate::server::query::{JsonQueryError, Query, fail_query};
-use crate::tdlib::td_api;
+use crate::tdlib::td_api::{self, DateTimeFormattingType, DateTimePartPrecision, TextEntityType};
+use crate::tdutils::json_builder::{JsonObject, JsonValue, JsonValueType, json_decode};
 use crate::tdutils::status::{Result, Status};
 use crate::tdutils::strings::{begins_with, is_digit, to_lower};
 
@@ -89,35 +90,175 @@ impl<'a> JsonMessage<'a> {
     }
 }
 
+// Ported from telegram-bot-api/Client.cpp, Client::get_input_entities().
+fn get_input_entities(query: &Query<'_>, field_name: &[u8]) -> JsonValue {
+    let entities = query.arg(field_name);
+    if !entities.is_empty() {
+        let r_value = json_decode(entities);
+        if let Ok(value) = r_value {
+            return value;
+        }
+    }
+
+    JsonValue::Null
+}
+
+// Ported from telegram-bot-api/Client.cpp, Client::get_text_entity_type().
+fn get_text_entity_type(object: &mut JsonObject) -> Result<Option<TextEntityType>> {
+    let r#type = object.get_required_string_field(b"type")?;
+    if r#type.is_empty() {
+        return Err(Status::error(0, "Type is not specified"));
+    }
+
+    if r#type == b"bold" {
+        return Ok(Some(TextEntityType::TextEntityTypeBold));
+    }
+    if r#type == b"italic" {
+        return Ok(Some(TextEntityType::TextEntityTypeItalic));
+    }
+    if r#type == b"underline" {
+        return Ok(Some(TextEntityType::TextEntityTypeUnderline));
+    }
+    if r#type == b"strikethrough" {
+        return Ok(Some(TextEntityType::TextEntityTypeStrikethrough));
+    }
+    if r#type == b"spoiler" {
+        return Ok(Some(TextEntityType::TextEntityTypeSpoiler));
+    }
+    if r#type == b"code" {
+        return Ok(Some(TextEntityType::TextEntityTypeCode));
+    }
+    if r#type == b"pre" {
+        let language = object.get_optional_string_field(b"language", Vec::new())?;
+        if language.is_empty() {
+            return Ok(Some(TextEntityType::TextEntityTypePre));
+        }
+        return Ok(Some(TextEntityType::TextEntityTypePreCode { language }));
+    }
+    if r#type == b"text_link" {
+        let url = object.get_required_string_field(b"url")?;
+        return Ok(Some(TextEntityType::TextEntityTypeTextUrl { url }));
+    }
+    if r#type == b"text_mention" {
+        let user = object.extract_required_field(b"user", JsonValueType::Object)?;
+        let JsonValue::Object(user_object) = &user else {
+            // extract_required_field() returns only a value of the type it is
+            // asked for, so no input reaches this.
+            return Err(Status::error(400, "Field \"user\" must be of type Object"));
+        };
+        let user_id = user_object.get_required_long_field(b"id")?;
+        return Ok(Some(TextEntityType::TextEntityTypeMentionName { user_id }));
+    }
+    if r#type == b"custom_emoji" {
+        let custom_emoji_id = object.get_required_long_field(b"custom_emoji_id")?;
+        return Ok(Some(TextEntityType::TextEntityTypeCustomEmoji {
+            custom_emoji_id,
+        }));
+    }
+    if r#type == b"blockquote" {
+        return Ok(Some(TextEntityType::TextEntityTypeBlockQuote));
+    }
+    if r#type == b"expandable_blockquote" {
+        return Ok(Some(TextEntityType::TextEntityTypeExpandableBlockQuote));
+    }
+    if r#type == b"date_time" {
+        let unix_time = object.get_required_int_field(b"unix_time")?;
+        let format = object.get_optional_string_field(b"date_time_format", Vec::new())?;
+        let formatting_type = get_date_time_formatting_type(&format)?;
+        return Ok(Some(TextEntityType::TextEntityTypeDateTime {
+            unix_time,
+            formatting_type,
+        }));
+    }
+    if r#type == b"mention"
+        || r#type == b"hashtag"
+        || r#type == b"cashtag"
+        || r#type == b"bot_command"
+        || r#type == b"url"
+        || r#type == b"email"
+        || r#type == b"phone_number"
+        || r#type == b"bank_card_number"
+        || r#type == b"ton_address"
+    {
+        return Ok(None);
+    }
+
+    Err(Status::error(0, "Unsupported type specified"))
+}
+
+// Ported from telegram-bot-api/Client.cpp, Client::get_text_entity().
+fn get_text_entity(value: JsonValue) -> Result<Option<td_api::TextEntity>> {
+    let JsonValue::Object(mut object) = value else {
+        return Err(Status::error(400, "expected an Object"));
+    };
+
+    let offset = object.get_required_int_field(b"offset")?;
+    let length = object.get_required_int_field(b"length")?;
+    let r#type = get_text_entity_type(&mut object)?;
+
+    if r#type.is_none() {
+        return Ok(None);
+    }
+
+    Ok(Some(td_api::TextEntity {
+        offset,
+        length,
+        r#type,
+    }))
+}
+
 // Ported from telegram-bot-api/Client.cpp, Client::get_formatted_text(),
-// without its parse modes and its entities.
-fn get_formatted_text(text: Vec<u8>) -> Result<td_api::FormattedText> {
+// without its parse modes.
+fn get_formatted_text(text: Vec<u8>, input_entities: JsonValue) -> Result<td_api::FormattedText> {
     if text.len() > 1 << 15 {
         return Err(Status::error(400, "Text is too long"));
     }
 
-    Ok(td_api::FormattedText {
-        text,
-        entities: Vec::new(),
-    })
+    let mut entities = Vec::new();
+    if let JsonValue::Array(input_entities) = input_entities {
+        for input_entity in input_entities {
+            let r_entity = get_text_entity(input_entity);
+            let entity = match r_entity {
+                Ok(entity) => entity,
+                Err(error) => {
+                    return Err(Status::error(
+                        400,
+                        [b"Can't parse MessageEntity: ".as_slice(), error.message()].concat(),
+                    ));
+                }
+            };
+            if entity.is_none() {
+                continue;
+            }
+            entities.push(entity);
+        }
+    }
+
+    Ok(td_api::FormattedText { text, entities })
 }
 
 // Ported from telegram-bot-api/Client.cpp,
 // Client::get_input_message_text(const Query *query), without its link
-// preview options, its parse mode, and its entities.
+// preview options and its parse mode.
 fn get_input_message_text(query: &Query<'_>) -> Result<td_api::InputMessageContent> {
-    get_input_message_text_from_text(query.arg(b"text").to_vec())
+    get_input_message_text_from_text(
+        query.arg(b"text").to_vec(),
+        get_input_entities(query, b"entities"),
+    )
 }
 
 // Ported from telegram-bot-api/Client.cpp,
 // Client::get_input_message_text(td::string text), without its link preview
-// options, its parse mode, and its entities.
-fn get_input_message_text_from_text(text: Vec<u8>) -> Result<td_api::InputMessageContent> {
+// options and its parse mode.
+fn get_input_message_text_from_text(
+    text: Vec<u8>,
+    input_entities: JsonValue,
+) -> Result<td_api::InputMessageContent> {
     if text.is_empty() {
         return Err(Status::error(400, "Message text is empty"));
     }
 
-    let formatted_text = get_formatted_text(text)?;
+    let formatted_text = get_formatted_text(text, input_entities)?;
 
     Ok(td_api::InputMessageContent::InputMessageText {
         text: Some(formatted_text),
@@ -129,6 +270,47 @@ fn get_input_message_text_from_text(text: Vec<u8>) -> Result<td_api::InputMessag
 // field.
 pub(crate) fn process_send_message_query(query: &Query<'_>) -> Result<td_api::InputMessageContent> {
     get_input_message_text(query)
+}
+
+// Ported from telegram-bot-api/Client.cpp,
+// Client::get_date_time_formatting_type().
+fn get_date_time_formatting_type(format: &[u8]) -> Result<Option<DateTimeFormattingType>> {
+    if format.is_empty() {
+        return Ok(None);
+    }
+    if format == b"r" || format == b"R" {
+        return Ok(Some(DateTimeFormattingType::DateTimeFormattingTypeRelative));
+    }
+    let mut time_precision = None;
+    let mut date_precision = None;
+    let mut show_day_of_week = false;
+    for &c in format {
+        match c {
+            b't' => {
+                time_precision = Some(DateTimePartPrecision::DateTimePartPrecisionShort);
+            }
+            b'T' => {
+                time_precision = Some(DateTimePartPrecision::DateTimePartPrecisionLong);
+            }
+            b'd' => {
+                date_precision = Some(DateTimePartPrecision::DateTimePartPrecisionShort);
+            }
+            b'D' => {
+                date_precision = Some(DateTimePartPrecision::DateTimePartPrecisionLong);
+            }
+            b'w' | b'W' => {
+                show_day_of_week = true;
+            }
+            _ => return Err(Status::error(400, "Invalid date-time format specified")),
+        }
+    }
+    Ok(Some(
+        DateTimeFormattingType::DateTimeFormattingTypeAbsolute {
+            time_precision,
+            date_precision,
+            show_day_of_week,
+        },
+    ))
 }
 
 #[cfg(test)]

@@ -43,7 +43,16 @@ pub(crate) enum JsonValue {
     #[default]
     Null,
     Number(Vec<u8>),
-    Boolean(bool),
+    Boolean(
+        #[cfg_attr(
+            not(test),
+            expect(
+                dead_code,
+                reason = "only the tests read it, since no ported getter reads a boolean"
+            )
+        )]
+        bool,
+    ),
     String(Vec<u8>),
     Array(JsonArray),
     Object(JsonObject),
