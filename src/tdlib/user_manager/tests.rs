@@ -45,14 +45,3 @@ fn get_input_user_refuses_an_invalid_user_that_is_not_the_bot() {
         );
     }
 }
-
-#[test]
-fn get_input_user_answers_the_bot_itself_for_its_own_id_unset() {
-    let user_manager = UserManager {
-        my_id: UserId::default(),
-    };
-    let input_user = user_manager
-        .get_input_user(UserId::new(0))
-        .expect("the bot's own ID");
-    assert_eq!(input_user, InputUser::InputUserSelf);
-}

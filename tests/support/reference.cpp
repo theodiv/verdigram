@@ -83,12 +83,18 @@ struct FailQueryWithTdError {
 template struct Steal<FailQueryWithTdError, &Client::fail_query_with_error>;
 
 // A bot's login needs Telegram's servers, so the driver sets the flag the
-// login would.
+// login would, and TDLib's own ID (td/telegram/UserManager.cpp,
+// UserManager::on_get_user()).
 struct AuthManagerIsBot {
   using type = bool td::AuthManager::*;
   friend type get(AuthManagerIsBot);
 };
 template struct Steal<AuthManagerIsBot, &td::AuthManager::is_bot_>;
+struct UserManagerSetMyId {
+  using type = void (td::UserManager::*)(td::UserId);
+  friend type get(UserManagerSetMyId);
+};
+template struct Steal<UserManagerSetMyId, &td::UserManager::set_my_id>;
 
 // A private nested type escapes the same way, named only as a template
 // argument: the friend writes the entities with the server's own writer, as
@@ -109,6 +115,9 @@ template struct StealEntitiesWriter<WriteEntities, Client::JsonVectorEntities>;
 
 // A private chat with a user, the target every request is sent to.
 constexpr td::int64 CHAT_USER_ID = 1234567890;
+
+// The bot's own ID, as in Verdigram's check.
+constexpr td::int64 BOT_USER_ID = 987654321;
 
 // The options the server sets to true before its parameters
 // (telegram-bot-api/Client.cpp, Client::on_update_authorization_state()).
@@ -195,8 +204,11 @@ td::vector<td::tl_object_ptr<telegram_api::MessageEntity>> echo(
   for (auto &entity : entities) {
     if (entity->get_id() == telegram_api::inputMessageEntityMentionName::ID) {
       auto input = td::move_tl_object_as<telegram_api::inputMessageEntityMentionName>(entity);
-      CHECK(input->user_id_->get_id() == telegram_api::inputUser::ID);
-      auto user_id = static_cast<const telegram_api::inputUser *>(input->user_id_.get())->user_id_;
+      auto user_id = BOT_USER_ID;
+      if (input->user_id_->get_id() != telegram_api::inputUserSelf::ID) {
+        CHECK(input->user_id_->get_id() == telegram_api::inputUser::ID);
+        user_id = static_cast<const telegram_api::inputUser *>(input->user_id_.get())->user_id_;
+      }
       entity = td::make_tl_object<telegram_api::messageEntityMentionName>(input->offset_,
                                                                            input->length_, user_id);
     }
@@ -348,15 +360,17 @@ int run(int argc, char **argv) {
     scheduler.run_main(10);
   }
 
-  bool is_bot_set = false;
+  bool logged_in = false;
   {
     auto guard = scheduler.get_main_guard();
     td::send_lambda(td_actor.get(), [&] {
-      td_actor.get().get_actor_unsafe()->auth_manager_.get()->*get(AuthManagerIsBot()) = true;
-      is_bot_set = true;
+      auto *td = td_actor.get().get_actor_unsafe();
+      td->auth_manager_.get()->*get(AuthManagerIsBot()) = true;
+      (td->user_manager_.get()->*get(UserManagerSetMyId()))(td::UserId(BOT_USER_ID));
+      logged_in = true;
     });
   }
-  while (!is_bot_set) {
+  while (!logged_in) {
     scheduler.run_main(10);
   }
 
