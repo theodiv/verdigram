@@ -34,6 +34,7 @@ static BUILD: Mutex<()> = Mutex::new(());
 pub(crate) struct Request<'a> {
     pub(crate) method: &'a str,
     pub(crate) field: &'a [u8],
+    pub(crate) entities: &'a [u8],
 }
 
 #[derive(Debug)]
@@ -512,12 +513,16 @@ fn jobs_for(cores: usize, memory: u64) -> usize {
 
 fn encode(request: &Request<'_>) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut line = String::with_capacity(request.method.len() + 2 + 2 * request.field.len());
+    let mut line = String::with_capacity(
+        request.method.len() + 3 + 2 * (request.field.len() + request.entities.len()),
+    );
     line.push_str(request.method);
-    line.push('\t');
-    for byte in request.field {
-        line.push(char::from(HEX[usize::from(byte >> 4)]));
-        line.push(char::from(HEX[usize::from(byte & 0xf)]));
+    for bytes in [request.field, request.entities] {
+        line.push('\t');
+        for byte in bytes {
+            line.push(char::from(HEX[usize::from(byte >> 4)]));
+            line.push(char::from(HEX[usize::from(byte & 0xf)]));
+        }
     }
     line.push('\n');
     line
@@ -592,6 +597,7 @@ mod tests {
             .map(|(_, field, _)| Request {
                 method: "sendMessage",
                 field,
+                entities: b"",
             })
             .collect();
 
@@ -690,13 +696,14 @@ mod tests {
     }
 
     #[test]
-    fn a_request_is_its_method_a_tab_and_its_field_in_hex() {
+    fn a_request_is_its_method_then_its_field_and_its_entities_in_hex_each_after_a_tab() {
         let request = Request {
             method: "sendMessage",
             field: b"\x00\xffa\n",
+            entities: b"[]",
         };
 
-        assert_eq!(encode(&request), "sendMessage\t00ff610a\n");
+        assert_eq!(encode(&request), "sendMessage\t00ff610a\t5b5d\n");
     }
 
     #[test]

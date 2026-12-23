@@ -162,14 +162,18 @@ class Callback final : public td::TdCallback {
 };
 
 // The query the server builds once its HTTP layer has decoded the request.
-PromisedQueryPtr make_query(td::Slice method, td::Slice field, td::unique_ptr<Query> &answered) {
+PromisedQueryPtr make_query(td::Slice method, td::Slice field, td::Slice entities,
+                            td::unique_ptr<Query> &answered) {
   td::vector<td::BufferSlice> container;
   container.emplace_back(method);
   container.emplace_back(td::Slice("text"));
   container.emplace_back(field);
+  container.emplace_back(td::Slice("entities"));
+  container.emplace_back(entities);
   auto method_slice = container[0].as_mutable_slice();
   td::vector<std::pair<td::MutableSlice, td::MutableSlice>> args;
   args.emplace_back(container[1].as_mutable_slice(), container[2].as_mutable_slice());
+  args.emplace_back(container[3].as_mutable_slice(), container[4].as_mutable_slice());
   auto promise = td::PromiseCreator::lambda([&answered](td::Result<td::unique_ptr<Query>> r_query) {
     if (r_query.is_ok()) {
       answered = r_query.move_as_ok();
@@ -275,9 +279,10 @@ td::string check_in_td(std::size_t request, td::Td *td, PromisedQueryPtr query,
 }
 
 td::string check(std::size_t request, td::ConcurrentScheduler &scheduler,
-                 td::ActorOwn<td::Td> &td_actor, td::Slice method, td::Slice field) {
+                 td::ActorOwn<td::Td> &td_actor, td::Slice method, td::Slice field,
+                 td::Slice entities) {
   td::unique_ptr<Query> answered;
-  auto query = make_query(method, field, answered);
+  auto query = make_query(method, field, entities, answered);
 
   // The query lowercases the method's name, which the server looks up
   // (telegram-bot-api/Query.cpp, Query::Query();
@@ -379,15 +384,20 @@ int run(int argc, char **argv) {
   while (std::getline(std::cin, line)) {
     request++;
     auto tab = line.find('\t');
-    if (tab == std::string::npos) {
-      fail(request, "holds no tab");
+    auto second_tab = tab == std::string::npos ? tab : line.find('\t', tab + 1);
+    if (second_tab == std::string::npos) {
+      fail(request, "holds fewer than two tabs");
     }
-    auto r_field = td::hex_decode(td::Slice(line).substr(tab + 1));
+    auto r_field = td::hex_decode(td::Slice(line).substr(tab + 1, second_tab - tab - 1));
     if (r_field.is_error()) {
       fail(request, "holds a field that is no hex");
     }
-    auto answer =
-        check(request, scheduler, td_actor, td::Slice(line).substr(0, tab), r_field.ok());
+    auto r_entities = td::hex_decode(td::Slice(line).substr(second_tab + 1));
+    if (r_entities.is_error()) {
+      fail(request, "holds entities that are no hex");
+    }
+    auto answer = check(request, scheduler, td_actor, td::Slice(line).substr(0, tab),
+                        r_field.ok(), r_entities.ok());
     std::fwrite(answer.data(), 1, answer.size(), stdout);
     std::fputc('\n', stdout);
     std::fflush(stdout);

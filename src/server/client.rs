@@ -71,6 +71,114 @@ pub(crate) fn fail_query_with_error<'a>(
     }
 }
 
+// Ported from telegram-bot-api/Client.cpp, Client::JsonEntity, as the fields
+// its store() writes, without its client.
+#[derive(Default)]
+#[cfg_attr(test, derive(Debug, PartialEq))]
+pub(crate) struct JsonEntity {
+    pub(crate) offset: i32,
+    pub(crate) length: i32,
+    pub(crate) r#type: &'static [u8],
+    pub(crate) language: Option<Vec<u8>>,
+    pub(crate) url: Option<Vec<u8>>,
+    pub(crate) user: Option<i64>,
+    pub(crate) custom_emoji_id: Option<Vec<u8>>,
+    pub(crate) unix_time: Option<i32>,
+    pub(crate) date_time_format: Option<Vec<u8>>,
+}
+
+impl JsonEntity {
+    // Ported from telegram-bot-api/Client.cpp, Client::JsonEntity::store(),
+    // with a text mention's user as its ID alone.
+    fn store(entity: &td_api::TextEntity) -> Option<Self> {
+        let mut object = Self {
+            offset: entity.offset,
+            length: entity.length,
+            ..Self::default()
+        };
+        match &entity.r#type {
+            Some(TextEntityType::TextEntityTypeMention) => object.r#type = b"mention",
+            Some(TextEntityType::TextEntityTypeHashtag) => object.r#type = b"hashtag",
+            Some(TextEntityType::TextEntityTypeCashtag) => object.r#type = b"cashtag",
+            Some(TextEntityType::TextEntityTypeBotCommand) => object.r#type = b"bot_command",
+            Some(TextEntityType::TextEntityTypeUrl) => object.r#type = b"url",
+            Some(TextEntityType::TextEntityTypeEmailAddress) => object.r#type = b"email",
+            Some(TextEntityType::TextEntityTypePhoneNumber) => object.r#type = b"phone_number",
+            Some(TextEntityType::TextEntityTypeBankCardNumber) => {
+                object.r#type = b"bank_card_number";
+            }
+            Some(TextEntityType::TextEntityTypeTonAddress) => object.r#type = b"ton_address",
+            Some(TextEntityType::TextEntityTypeBold) => object.r#type = b"bold",
+            Some(TextEntityType::TextEntityTypeItalic) => object.r#type = b"italic",
+            Some(TextEntityType::TextEntityTypeUnderline) => object.r#type = b"underline",
+            Some(TextEntityType::TextEntityTypeStrikethrough) => object.r#type = b"strikethrough",
+            Some(TextEntityType::TextEntityTypeSpoiler) => object.r#type = b"spoiler",
+            Some(TextEntityType::TextEntityTypeCode) => object.r#type = b"code",
+            Some(TextEntityType::TextEntityTypePre) => object.r#type = b"pre",
+            Some(TextEntityType::TextEntityTypePreCode { language }) => {
+                object.r#type = b"pre";
+                object.language = Some(language.clone());
+            }
+            Some(TextEntityType::TextEntityTypeTextUrl { url }) => {
+                object.r#type = b"text_link";
+                object.url = Some(url.clone());
+            }
+            Some(TextEntityType::TextEntityTypeMentionName { user_id }) => {
+                object.r#type = b"text_mention";
+                object.user = Some(*user_id);
+            }
+            Some(TextEntityType::TextEntityTypeCustomEmoji { custom_emoji_id }) => {
+                object.r#type = b"custom_emoji";
+                object.custom_emoji_id = Some(custom_emoji_id.to_string().into_bytes());
+            }
+            Some(TextEntityType::TextEntityTypeBlockQuote) => object.r#type = b"blockquote",
+            Some(TextEntityType::TextEntityTypeExpandableBlockQuote) => {
+                object.r#type = b"expandable_blockquote";
+            }
+            Some(TextEntityType::TextEntityTypeDateTime {
+                unix_time,
+                formatting_type,
+            }) => {
+                object.r#type = b"date_time";
+                object.unix_time = Some(*unix_time);
+                object.date_time_format = Some(get_date_time_format(formatting_type.as_ref()));
+            }
+            // The caller skips a media timestamp, and TDLib gives each entity
+            // a type, which upstream reads unchecked.
+            Some(TextEntityType::TextEntityTypeMediaTimestamp { .. }) | None => return None,
+        }
+        Some(object)
+    }
+}
+
+// Ported from telegram-bot-api/Client.cpp, Client::JsonVectorEntities,
+// without its client.
+struct JsonVectorEntities<'a> {
+    entities: &'a [Option<td_api::TextEntity>],
+}
+
+impl JsonVectorEntities<'_> {
+    // Ported from telegram-bot-api/Client.cpp,
+    // Client::JsonVectorEntities::store().
+    fn store(&self) -> Vec<JsonEntity> {
+        let mut array = Vec::new();
+        for entity in self.entities {
+            // TDLib gives each entity, which upstream reads unchecked.
+            let Some(entity) = entity else {
+                continue;
+            };
+            let entity_type = &entity.r#type;
+            if !matches!(
+                entity_type,
+                Some(TextEntityType::TextEntityTypeMediaTimestamp { .. })
+            ) {
+                array.extend(JsonEntity::store(entity));
+            }
+        }
+        array
+    }
+}
+
 // Ported from telegram-bot-api/Client.cpp, Client::JsonMessage, with its
 // message's content alone.
 pub(crate) struct JsonMessage<'a> {
@@ -79,13 +187,24 @@ pub(crate) struct JsonMessage<'a> {
 
 impl<'a> JsonMessage<'a> {
     // Ported from telegram-bot-api/Client.cpp, Client::JsonMessage::store(),
-    // the text of a text message, without its entities.
-    pub(crate) fn store(&self) -> &'a [u8] {
+    // the text and the entities of a text message.
+    pub(crate) fn store(&self) -> (&'a [u8], Option<Vec<JsonEntity>>) {
         match &self.message.content {
-            Some(td_api::MessageContent::MessageText { text: Some(text) }) => &text.text,
+            Some(td_api::MessageContent::MessageText { text: Some(text) }) => {
+                let mut entities = None;
+                if !text.entities.is_empty() {
+                    entities = Some(
+                        JsonVectorEntities {
+                            entities: &text.entities,
+                        }
+                        .store(),
+                    );
+                }
+                (&text.text, entities)
+            }
             // TDLib fills both in each message it sends, and upstream reads
             // them unchecked.
-            None | Some(td_api::MessageContent::MessageText { text: None }) => &[],
+            None | Some(td_api::MessageContent::MessageText { text: None }) => (&[], None),
         }
     }
 }
@@ -270,6 +389,38 @@ fn get_input_message_text_from_text(
 // field.
 pub(crate) fn process_send_message_query(query: &Query<'_>) -> Result<td_api::InputMessageContent> {
     get_input_message_text(query)
+}
+
+// Ported from telegram-bot-api/Client.cpp, Client::get_date_time_format().
+fn get_date_time_format(formatting_type: Option<&DateTimeFormattingType>) -> Vec<u8> {
+    let Some(formatting_type) = formatting_type else {
+        return Vec::new();
+    };
+    match formatting_type {
+        DateTimeFormattingType::DateTimeFormattingTypeRelative => b"r".to_vec(),
+        DateTimeFormattingType::DateTimeFormattingTypeAbsolute {
+            time_precision,
+            date_precision,
+            show_day_of_week,
+        } => {
+            let mut format = Vec::new();
+            if *show_day_of_week {
+                format.push(b'w');
+            }
+            // TDLib gives both precisions, which upstream reads unchecked.
+            match date_precision {
+                Some(DateTimePartPrecision::DateTimePartPrecisionNone) | None => {}
+                Some(DateTimePartPrecision::DateTimePartPrecisionShort) => format.push(b'd'),
+                Some(DateTimePartPrecision::DateTimePartPrecisionLong) => format.push(b'D'),
+            }
+            match time_precision {
+                Some(DateTimePartPrecision::DateTimePartPrecisionNone) | None => {}
+                Some(DateTimePartPrecision::DateTimePartPrecisionShort) => format.push(b't'),
+                Some(DateTimePartPrecision::DateTimePartPrecisionLong) => format.push(b'T'),
+            }
+            format
+        }
+    }
 }
 
 // Ported from telegram-bot-api/Client.cpp,

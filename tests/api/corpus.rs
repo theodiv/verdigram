@@ -23,7 +23,9 @@ fn check_gives_each_case_of_the_corpus_the_verdict_the_reference_recorded() {
             .strip_suffix(b"\n")
             .unwrap_or_else(|| panic!("{}: the line ends without a line feed", case.name));
         let recorded = Answer::of_line(line).unwrap_or_else(|err| panic!("{}: {err}", case.name));
-        let given = Answer::of_verdict(&check(&Request::new(method, &case.field)));
+        let given = Answer::of_verdict(&check(
+            &Request::new(method, &case.field).entities(&case.entities),
+        ));
         if given != recorded {
             differing.push(format!(
                 "{}: check gives {}, the reference {}",

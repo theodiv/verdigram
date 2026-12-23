@@ -11,16 +11,16 @@ Catch a refused or altered message before your bot sends it.
 
 Verdigram tells a Telegram bot, before it sends, what the Bot API server does
 with a formatted-text field: refuses it, with the error the bot would get, or
-accepts it, with the text the bot reads back. It runs the server's own code for
-the field, ported from a pinned telegram-bot-api and TDLib, for the test suites
-of bots and of the libraries that build their messages. Sending the message
-stays with the caller.
+accepts it, with the text and the entities the bot reads back. It runs the
+server's own code for the field, ported from a pinned telegram-bot-api and
+TDLib, for the test suites of bots and of the libraries that build their
+messages. Sending the message stays with the caller.
 
 ## Features
 
-- **The pinned server's verdict** — a check runs the field through the code of
-  a pinned telegram-bot-api and TDLib, from the server's checks to the text the
-  bot reads back.
+- **The pinned server's verdict** — a check runs the field and its entities
+  through the code of a pinned telegram-bot-api and TDLib, from the server's
+  checks to the text and the entities the bot reads back.
 - **The error the bot would get** — a refused field comes with the error code
   and the description the server answers with.
 - **Marks** — a verdict marks each point that the pinned code leaves to another

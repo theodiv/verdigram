@@ -88,6 +88,7 @@ fn answer(
         .map(|field| reference::Request {
             method: name,
             field,
+            entities: b"",
         })
         .collect();
     let lines = reference.answer(folder.path(), &requests)?;
