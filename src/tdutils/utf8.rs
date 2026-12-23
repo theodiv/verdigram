@@ -158,6 +158,31 @@ pub(crate) fn check_utf8(str: &[u8]) -> bool {
     (state & 63) == u64::from(UTF8_ACCEPT)
 }
 
+// Ported from tdutils/td/utils/utf8.cpp, append_utf8_character_unsafe().
+pub(crate) fn append_utf8_character_unsafe(str: &mut Vec<u8>, code: u32) {
+    // Each push keeps its value's lowest byte, as upstream's
+    // static_cast<unsigned char> does.
+    let mut push = |value: u32| {
+        let [byte, ..] = value.to_le_bytes();
+        str.push(byte);
+    };
+    if code <= 0x7f {
+        push(code);
+    } else if code <= 0x7ff {
+        push(0xc0 | (code >> 6));
+        push(0x80 | (code & 0x3f));
+    } else if code <= 0xffff {
+        push(0xe0 | (code >> 12));
+        push(0x80 | ((code >> 6) & 0x3f));
+        push(0x80 | (code & 0x3f));
+    } else {
+        push(0xf0 | (code >> 18));
+        push(0x80 | ((code >> 12) & 0x3f));
+        push(0x80 | ((code >> 6) & 0x3f));
+        push(0x80 | (code & 0x3f));
+    }
+}
+
 // Ported from tdutils/td/utils/utf8.cpp, utf8_utf16_length().
 pub(crate) fn utf8_utf16_length(str: &[u8]) -> usize {
     let mut result: usize = 0;
