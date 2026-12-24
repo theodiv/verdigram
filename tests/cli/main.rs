@@ -113,17 +113,20 @@ fn pin_writes_the_pins_of_the_server_as_one_json_line() {
 #[test]
 fn a_check_writes_the_line_the_reference_recorded_for_each_case_of_the_corpus() {
     let package = Path::new(env!("CARGO_MANIFEST_DIR"));
-    // The program takes no entities, so it runs the cases without them.
-    let cases: Vec<_> = corpus::read(package)
-        .unwrap_or_else(|err| panic!("{}", report(&err)))
-        .into_iter()
-        .filter(|case| case.entities.is_empty())
-        .collect();
+    let cases = corpus::read(package).unwrap_or_else(|err| panic!("{}", report(&err)));
     assert!(!cases.is_empty(), "the corpus holds no case");
+    let folder = tempfile::tempdir().expect("a temporary folder");
+    let entities = folder.path().join("entities.json");
 
     let mut differing = Vec::new();
     for case in &cases {
-        let out = run_with_input(&mut command(&["--method", &case.method]), &case.field);
+        let mut check = command(&["--method", &case.method]);
+        // A file passes the entities' bytes as they are on every system.
+        if !case.entities.is_empty() {
+            fs::write(&entities, &case.entities).expect("the entities' file");
+            check.arg("--entities-file").arg(&entities);
+        }
+        let out = run_with_input(&mut check, &case.field);
 
         // The line escapes each quote inside a string, so the key appears
         // once, after the verdict the reference writes.
@@ -226,6 +229,138 @@ fn each_form_of_a_checks_arguments_reads_the_same_field() {
 }
 
 #[test]
+fn each_form_of_a_checks_entities_reads_the_same_entities() {
+    let field = b"Hello, world";
+    let entities = r#"[{"type":"bold","offset":0,"length":5}]"#;
+    let folder = tempfile::tempdir().expect("a temporary folder");
+    fs::write(folder.path().join("field.txt"), field).expect("a field's file");
+    fs::write(folder.path().join("entities.json"), entities).expect("an entities' file");
+
+    for (case, args, input) in [
+        (
+            "the argument",
+            &["--method", "sendMessage", "--entities", entities][..],
+            &field[..],
+        ),
+        (
+            "a file",
+            &[
+                "--method",
+                "sendMessage",
+                "--entities-file",
+                "entities.json",
+            ],
+            field,
+        ),
+        (
+            "a file before the method",
+            &[
+                "--entities-file",
+                "entities.json",
+                "--method",
+                "sendMessage",
+            ],
+            field,
+        ),
+        (
+            "the standard input, the field from its path",
+            &[
+                "--method",
+                "sendMessage",
+                "--entities-file",
+                "-",
+                "field.txt",
+            ],
+            entities.as_bytes(),
+        ),
+    ] {
+        let out = run_with_input(command(args).current_dir(folder.path()), input);
+
+        assert_eq!(out.status.code(), Some(0), "{case}");
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "{\"ok\":true,\"text\":\"Hello, world\",\
+             \"entities\":[{\"offset\":0,\"length\":5,\"type\":\"bold\"}],\"marks\":[]}\n",
+            "{case}"
+        );
+        assert!(out.stderr.is_empty(), "{case}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn entities_that_are_not_utf8_reach_the_check_as_their_bytes() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let entities = b"[{\"type\":\"text_link\",\"offset\":0,\"length\":5,\
+                     \"url\":\"https://a.example/\xff\"}]";
+
+    let out = run_with_input(
+        command(&["--method", "sendMessage", "--entities"]).arg(OsStr::from_bytes(entities)),
+        b"click",
+    );
+
+    assert_eq!(out.status.code(), Some(65));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "{\"ok\":false,\"error_code\":400,\
+         \"description\":\"Bad Request: messageEntityTextUrl.url must be encoded in UTF-8\",\
+         \"marks\":[]}\n"
+    );
+    assert!(out.stderr.is_empty());
+}
+
+#[test]
+fn entities_of_1_mib_get_a_verdict() {
+    let folder = tempfile::tempdir().expect("a temporary folder");
+    let entities = folder.path().join("entities.json");
+    fs::write(&entities, format!("[{}]", " ".repeat((1 << 20) - 2))).expect("an entities' file");
+
+    let out = run_with_input(
+        command(&["--method", "sendMessage", "--entities-file"]).arg(&entities),
+        b"Hello",
+    );
+
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "{\"ok\":true,\"text\":\"Hello\",\"entities\":[],\"marks\":[]}\n"
+    );
+    assert!(out.stderr.is_empty());
+}
+
+#[test]
+fn entities_past_1_mib_exit_1_naming_the_cap() {
+    let folder = tempfile::tempdir().expect("a temporary folder");
+    let one_byte_past = folder.path().join("entities.json");
+    fs::write(&one_byte_past, format!("[{}]", " ".repeat((1 << 20) - 1)))
+        .expect("an entities' file");
+    let mut cases = vec![("one byte past the cap", one_byte_past.as_path())];
+    // An endless file shows that the read stops past the cap.
+    if cfg!(unix) {
+        cases.push(("an endless file", Path::new("/dev/zero")));
+    }
+
+    for (case, entities) in cases {
+        let out = run_with_input(
+            command(&["--method", "sendMessage", "--entities-file"]).arg(entities),
+            b"Hello",
+        );
+
+        assert_eq!(out.status.code(), Some(1), "{case}");
+        assert!(out.stdout.is_empty(), "{case}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            err.starts_with(&format!("{PROGRAM}: error: ")),
+            "{case}: {err:?}"
+        );
+        assert!(err.contains("1048576"), "{case}: {err:?}");
+        assert_eq!(err.lines().count(), 1, "{case}: {err:?}");
+    }
+}
+
+#[test]
 fn an_option_it_does_not_take_is_a_usage_error() {
     let out = run(&["--no-such-option"]);
     assert_eq!(out.status.code(), Some(2));
@@ -259,6 +394,33 @@ fn an_argument_it_does_not_take_is_a_usage_error_wherever_it_stands() {
             "--method",
         ),
         ("a method no check covers", &["--method", "getMe"], "getMe"),
+        (
+            "entities beside an entities file",
+            &[
+                "--method",
+                "sendMessage",
+                "--entities",
+                "[]",
+                "--entities-file",
+                "entities.json",
+            ],
+            "--entities-file",
+        ),
+        (
+            "entities that are a dash",
+            &["--method", "sendMessage", "--entities", "-", "field.txt"],
+            "--entities-file -",
+        ),
+        (
+            "the field and the entities from the standard input",
+            &["--method", "sendMessage", "--entities-file", "-"],
+            "--entities-file -",
+        ),
+        (
+            "the field and the entities from a dash",
+            &["--method", "sendMessage", "--entities-file", "-", "-"],
+            "--entities-file -",
+        ),
         (
             "a second path",
             &["--method", "sendMessage", "a", "b"],
@@ -378,19 +540,28 @@ fn a_run_without_arguments_is_a_usage_error_naming_the_method() {
 fn a_missing_input_file_exits_66_naming_it_escaped() {
     let folder = tempfile::tempdir().expect("a temporary folder");
     let path = folder.path().join("it's a \\ missing\u{1b}[2J file");
-
-    let out = command(&["--method", "sendMessage"])
-        .arg(&path)
-        .output()
-        .expect("the binary runs");
-
-    assert_eq!(out.status.code(), Some(66));
-    assert!(out.stdout.is_empty());
-    let err = String::from_utf8_lossy(&out.stderr);
     let shown = path.to_string_lossy().replace('\u{1b}', "\\u{1b}");
-    assert!(err.starts_with(&format!("{PROGRAM}: error: ")), "{err:?}");
-    assert!(err.contains(&format!("'{shown}'")), "{err:?}");
-    assert_eq!(err.lines().count(), 1, "{err:?}");
+
+    for (case, flag) in [
+        ("the field's file", None),
+        ("the entities' file", Some("--entities-file")),
+    ] {
+        let out = command(&["--method", "sendMessage"])
+            .args(flag)
+            .arg(&path)
+            .output()
+            .expect("the binary runs");
+
+        assert_eq!(out.status.code(), Some(66), "{case}");
+        assert!(out.stdout.is_empty(), "{case}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            err.starts_with(&format!("{PROGRAM}: error: ")),
+            "{case}: {err:?}"
+        );
+        assert!(err.contains(&format!("'{shown}'")), "{case}: {err:?}");
+        assert_eq!(err.lines().count(), 1, "{case}: {err:?}");
+    }
 }
 
 #[cfg(unix)]
@@ -402,11 +573,14 @@ fn an_input_that_cannot_be_read_exits_74() {
     from_path.arg(folder.path());
     let mut from_stdin = command(&["--method", "sendMessage"]);
     from_stdin.stdin(fs::File::open(folder.path()).expect("the folder opens"));
+    let mut entities_from_path = command(&["--method", "sendMessage", "--entities-file"]);
+    entities_from_path.arg(folder.path());
     let path = format!("'{}'", folder.path().display());
 
     for (case, command, named) in [
         ("a path", &mut from_path, path.as_str()),
         ("the standard input", &mut from_stdin, ""),
+        ("an entities file", &mut entities_from_path, path.as_str()),
     ] {
         let out = command.output().expect("the binary runs");
 

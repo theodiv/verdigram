@@ -8,17 +8,19 @@ codes.
 ```text
 Telegram message formatting checker ported from the Bot API server.
 
-Usage: verdigram --method <NAME> [PATH]
+Usage: verdigram --method <NAME> [--entities <JSON> | --entities-file <PATH>] [PATH]
        verdigram --pin
 
 Arguments:
   [PATH]  The file that holds the field; - or no PATH reads the standard input
 
 Options:
-      --method <NAME>  The Bot API method whose field to check, such as sendMessage
-      --pin            Print the releases and commits of the pinned server
-      --help           Print help
-      --version        Print version
+      --method <NAME>         The Bot API method whose field to check, such as sendMessage
+      --entities <JSON>       The JSON array of the field's entities, such as sendMessage's entities
+      --entities-file <PATH>  The file that holds the field's entities; - reads the standard input
+      --pin                   Print the releases and commits of the pinned server
+      --help                  Print help
+      --version               Print version
 ```
 
 ## Options
@@ -26,16 +28,29 @@ Options:
 - `--method <NAME>` — the method whose field a check takes, as the Bot API's
   documentation names it, in any case of its ASCII letters, as the server
   matches a method's name: `sendMessage`, whose field is its `text`.
+- `--entities <JSON>` — the parameter beside the field that holds its entities,
+  `sendMessage`'s `entities`, its bytes as given, in UTF-8 on Windows; none by
+  default. A value that is not a JSON array leaves the field without entities,
+  as the server ignores it. The system limits an argument's length, on most
+  systems below the entities' cap, so larger entities go through
+  `--entities-file`.
+- `--entities-file <PATH>` — the file that holds the same bytes; it also accepts
+  `-`, for standard input.
 - `--help`, `--version`, and `--pin` — each runs alone, so another argument
   beside it is a usage error.
 
 ## Input
 
 A check reads the field's bytes from `PATH`, or from standard input without
-`PATH` or with `-`, as the server holds the field once its HTTP layer has
-decoded the request, and takes each other parameter of the request at its
-default. It reads 32,769 bytes at most, one past the server's cap, since the
-server refuses any longer field whatever its bytes.
+`PATH` or with `-`, and the entities' bytes from `--entities`, or from
+`--entities-file`'s `PATH`, which also accepts `-`, each as the server holds it
+once its HTTP layer has decoded the request, and takes each other parameter of
+the request at its default. At most one of the two reads standard input. The
+program reads 32,769 bytes of the field at most, one past the server's cap,
+since the server refuses any longer field whatever its bytes, and 1,048,577
+bytes of the entities, one past the cap of the server's HTTP layer on a
+request's parameters: no verdict covers larger entities, so the program fails on
+them without a check, exiting `1`.
 
 ## Output
 
@@ -43,9 +58,10 @@ A check writes its verdict as one JSON line on standard output, each string
 escaped as the server escapes the strings it writes, a character past ASCII as a
 `\u` escape:
 
-- An acceptance, `{"ok":true,"text":…,"entities":[],"marks":[…]}`, holds the
-  text the bot reads back, and no entity, since a check takes neither a parse
-  mode nor entities and leaves out the entities the server finds in a text.
+- An acceptance, `{"ok":true,"text":…,"entities":[…],"marks":[…]}`, holds the
+  text and the entities the bot reads back, each entity as the Bot API writes
+  it, a `text_mention`'s `user` holding its `id` alone, and none of the entities
+  the server finds in a text.
 - A refusal, `{"ok":false,"error_code":…,"description":…,"marks":[…]}`, holds in
   its first three keys the error object the Bot API returns.
 
@@ -64,10 +80,10 @@ server. `--help` writes the text under Usage, and `--version` one line,
 | Code | Meaning                                                                              |
 | ---- | ------------------------------------------------------------------------------------ |
 | `0`  | The server accepts the field, or `--help`, `--version`, or `--pin` writes its output |
-| `1`  | An unexpected failure, reported in one line                                          |
+| `1`  | Entities past 1,048,576 bytes, or an unexpected failure, reported in one line        |
 | `2`  | The arguments are invalid                                                            |
 | `65` | The server refuses the field                                                         |
-| `66` | The input file is missing or cannot be opened                                        |
+| `66` | An input file is missing or cannot be opened                                         |
 | `74` | The input cannot be read, or the output cannot be written                            |
 
 ## Diagnostics
@@ -85,4 +101,9 @@ $ printf '  Hello,\r\nworld  ' | verdigram --method sendMessage
 $ printf '' | verdigram --method sendMessage; echo "exit $?"
 {"ok":false,"error_code":400,"description":"Bad Request: message text is empty","marks":[]}
 exit 65
+$ printf 'Hello, world' | verdigram --method sendMessage --entities '[{"type":"bold","offset":0,"length":5}]'
+{"ok":true,"text":"Hello, world","entities":[{"offset":0,"length":5,"type":"bold"}],"marks":[]}
+$ printf 'Read the docs' > field.txt
+$ printf '[{"type":"text_link","offset":0,"length":13,"url":"https://example.com/docs"}]' | verdigram --method sendMessage --entities-file - field.txt
+{"ok":true,"text":"Read the docs","entities":[{"offset":0,"length":13,"type":"text_link","url":"https://example.com/docs"}],"marks":[]}
 ```

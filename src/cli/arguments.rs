@@ -2,7 +2,7 @@ use std::any::Any;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use clap::error::{ContextKind, ContextValue};
+use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use verdigram::Method;
 
@@ -10,7 +10,7 @@ const ABOUT: &str = concat!(env!("CARGO_PKG_DESCRIPTION"), ".");
 
 const USAGE: &str = concat!(
     env!("CARGO_BIN_NAME"),
-    " --method <NAME> [PATH]\n       ",
+    " --method <NAME> [--entities <JSON> | --entities-file <PATH>] [PATH]\n       ",
     env!("CARGO_BIN_NAME"),
     " --pin"
 );
@@ -23,20 +23,46 @@ const QUOTED_CHARACTERS: usize = 32;
 
 const PATH: &str = "PATH";
 const METHOD: &str = "method";
+const ENTITIES: &str = "entities";
+const ENTITIES_FILE: &str = "entities-file";
 const PIN: &str = "pin";
 const HELP: &str = "help";
 const VERSION: &str = "version";
+
+const STDIN: &str = "-";
 
 pub(crate) enum Task {
     Help,
     Version,
     Pin,
-    Check { method: Method, input: Input },
+    Check {
+        method: Method,
+        input: Input,
+        entities: Option<Entities>,
+    },
 }
 
 pub(crate) enum Input {
     Stdin,
     File(PathBuf),
+}
+
+impl Input {
+    /// Returns the input `path` names, `-` naming the standard input.
+    fn at(path: PathBuf) -> Self {
+        if path.as_os_str() == STDIN {
+            Self::Stdin
+        } else {
+            Self::File(path)
+        }
+    }
+}
+
+pub(crate) enum Entities {
+    /// The bytes `--entities` gives.
+    Given(Vec<u8>),
+    /// The input `--entities-file` names.
+    Read(Input),
 }
 
 pub(crate) enum Error {
@@ -67,12 +93,38 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Task, Er
         return Ok(Task::Pin);
     }
 
-    let input = match one::<PathBuf>(&matches, PATH)? {
-        Some(path) if path.as_os_str() != "-" => Input::File(path),
-        _ => Input::Stdin,
+    let input = one::<PathBuf>(&matches, PATH)?.map_or(Input::Stdin, Input::at);
+    let entities = match (
+        one::<OsString>(&matches, ENTITIES)?,
+        one::<PathBuf>(&matches, ENTITIES_FILE)?,
+    ) {
+        // A lone dash is no JSON array, which the server would ignore, so it
+        // can only mean the standard input.
+        (Some(json), _) if json == STDIN => {
+            return Err(usage(
+                ErrorKind::InvalidValue,
+                "--entities takes the entities' JSON, not -; \
+                 --entities-file - reads them from the standard input",
+            ));
+        }
+        (Some(json), _) => Some(Entities::Given(json.into_encoded_bytes())),
+        (None, Some(path)) => Some(Entities::Read(Input::at(path))),
+        (None, None) => None,
     };
+    if matches!(input, Input::Stdin) && matches!(entities, Some(Entities::Read(Input::Stdin))) {
+        return Err(usage(
+            ErrorKind::ArgumentConflict,
+            "the field and --entities-file - cannot both read the standard input; \
+             give the field's PATH",
+        ));
+    }
+
     match one::<Method>(&matches, METHOD)? {
-        Some(method) => Ok(Task::Check { method, input }),
+        Some(method) => Ok(Task::Check {
+            method,
+            input,
+            entities,
+        }),
         None => Err(Error::Definition(format!("cannot read {}", named(METHOD)))),
     }
 }
@@ -132,6 +184,21 @@ fn command() -> Command {
                 .required_unless_present_any([PIN, HELP, VERSION])
                 .help("The Bot API method whose field to check, such as sendMessage"),
         )
+        .arg(
+            Arg::new(ENTITIES)
+                .long(ENTITIES)
+                .value_name("JSON")
+                .value_parser(clap::value_parser!(OsString))
+                .conflicts_with(ENTITIES_FILE)
+                .help("The JSON array of the field's entities, such as sendMessage's entities"),
+        )
+        .arg(
+            Arg::new(ENTITIES_FILE)
+                .long(ENTITIES_FILE)
+                .value_name(PATH)
+                .value_parser(clap::value_parser!(PathBuf))
+                .help("The file that holds the field's entities; - reads the standard input"),
+        )
         .arg(alone(
             PIN,
             "Print the releases and commits of the pinned server",
@@ -167,6 +234,10 @@ fn one<T: Any + Clone + Send + Sync + 'static>(
                 reason.to_string().trim_end()
             ))
         })
+}
+
+fn usage(kind: ErrorKind, message: &str) -> Error {
+    Error::Usage(command().error(kind, message).render().to_string())
 }
 
 /// Returns `error` with each string it quotes cut and escaped, and its tips
