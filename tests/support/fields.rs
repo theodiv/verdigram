@@ -56,6 +56,26 @@ const NEAR: [&str; 29] = [
     "\u{10ffff}",
 ];
 
+/// Text that TDLib finds entities in, between spaces that keep it apart from
+/// the pieces beside it (td/telegram/MessageEntity.cpp, find_entities()).
+const FOUND: [&str; 15] = [
+    " @username ",
+    " @a_bot ",
+    " #hashtag ",
+    " #\u{442}\u{435}\u{433} ",
+    " $USD ",
+    " /start ",
+    " /start@a_bot ",
+    " https://example.com/a?b=c ",
+    " example.org ",
+    " t.me/username ",
+    " www.example.com/path ",
+    " user@example.com ",
+    " EQAAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHx2j ",
+    " tg://resolve?domain=username ",
+    " 4242 4242 4242 4242 ",
+];
+
 /// Bytes that are no UTF-8, a row for each test of TDLib's check that they
 /// fail (tdutils/td/utils/utf8.cpp, check_utf8()).
 #[rustfmt::skip]
@@ -83,10 +103,11 @@ enum Class {
     Empty,
     Near,
     Other,
+    Found,
     Invalid,
 }
 
-const CLASSES: [Class; 9] = [
+const CLASSES: [Class; 10] = [
     Class::Ascii,
     Class::Blank,
     Class::Control,
@@ -95,12 +116,13 @@ const CLASSES: [Class; 9] = [
     Class::Empty,
     Class::Near,
     Class::Other,
+    Class::Found,
     Class::Invalid,
 ];
 
 /// SplitMix64, so a seed draws the same fields on every platform and with every
 /// Rust release.
-struct Random(u64);
+pub(crate) struct Random(pub(crate) u64);
 
 impl Random {
     fn next_u64(&mut self) -> u64 {
@@ -111,13 +133,13 @@ impl Random {
         z ^ (z >> 31)
     }
 
-    fn below(&mut self, bound: usize) -> usize {
+    pub(crate) fn below(&mut self, bound: usize) -> usize {
         // The remainder favors the low numbers by far less than a draw of
         // fields can show.
         (self.next_u64() % bound as u64) as usize
     }
 
-    fn pick<T: Copy>(&mut self, items: &[T]) -> T {
+    pub(crate) fn pick<T: Copy>(&mut self, items: &[T]) -> T {
         items[self.below(items.len())]
     }
 }
@@ -201,6 +223,7 @@ fn draw_piece(random: &mut Random, palette: &[Class]) -> Vec<u8> {
             }
         }
         Class::Near => random.pick(&NEAR).as_bytes().to_vec(),
+        Class::Found => random.pick(&FOUND).as_bytes().to_vec(),
         Class::Other => {
             let code_point = match random.below(3) {
                 0 => 0x80 + random.below(0x780),
@@ -225,10 +248,10 @@ fn count_code_points(bytes: &[u8]) -> usize {
     bytes.iter().filter(|&&byte| byte & 0xc0 != 0x80).count()
 }
 
-pub(crate) fn without_each_piece(field: &[u8], pieces: usize) -> Vec<Vec<u8>> {
-    let bound = |piece: usize| piece * field.len() / pieces;
+pub(crate) fn without_each_piece<T: Clone>(items: &[T], pieces: usize) -> Vec<Vec<T>> {
+    let bound = |piece: usize| piece * items.len() / pieces;
     (0..pieces)
-        .map(|piece| [&field[..bound(piece)], &field[bound(piece + 1)..]].concat())
+        .map(|piece| [&items[..bound(piece)], &items[bound(piece + 1)..]].concat())
         .collect()
 }
 
@@ -321,7 +344,7 @@ mod tests {
     fn the_fields_of_a_seed_hold_each_listed_piece() {
         let fields = draw_fields(1, 2000);
 
-        for character in DROPPED.iter().chain(&EMPTY).chain(&NEAR) {
+        for character in DROPPED.iter().chain(&EMPTY).chain(&NEAR).chain(&FOUND) {
             assert!(
                 fields
                     .iter()
