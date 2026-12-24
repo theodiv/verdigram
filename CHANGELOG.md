@@ -13,6 +13,8 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `text`.
 - Add `Accepted::entities`, the entities the bot reads back, each an `Entity` of
   an `EntityKind`.
+- Add `--entities` and `--entities-file`, which check `sendMessage`'s `entities`
+  and write the entities read back.
 
 ## [0.1.0] - 2026-12-22
 

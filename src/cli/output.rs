@@ -1,6 +1,6 @@
 use std::fmt::Write;
 
-use verdigram::{Mark, Pin, Verdict};
+use verdigram::{Entity, Mark, Pin, Verdict};
 
 pub(crate) fn verdict_line(verdict: &Verdict) -> String {
     let mut line = String::new();
@@ -8,10 +8,7 @@ pub(crate) fn verdict_line(verdict: &Verdict) -> String {
         Verdict::Accepted(accepted) => {
             line.push_str("{\"ok\":true,\"text\":");
             push_string(&mut line, accepted.text());
-            // The program passes neither a parse mode nor entities, and a check
-            // leaves out the entities the server finds in a text, so an
-            // acceptance holds none.
-            line.push_str(",\"entities\":[]");
+            push_entities(&mut line, accepted.entities());
             push_marks(&mut line, accepted.marks());
         }
         Verdict::Refused(refused) => {
@@ -41,6 +38,51 @@ pub(crate) fn pin_line(pin: &Pin) -> String {
     }
     line.push('}');
     line
+}
+
+/// Appends each entity as the server writes it
+/// (telegram-bot-api/Client.cpp, Client::JsonEntity::store()).
+fn push_entities(line: &mut String, entities: &[Entity]) {
+    line.push_str(",\"entities\":[");
+    for (index, entity) in entities.iter().enumerate() {
+        if index > 0 {
+            line.push(',');
+        }
+        // Writing to a `String` cannot fail.
+        let _ = write!(
+            line,
+            "{{\"offset\":{},\"length\":{},\"type\":",
+            entity.offset(),
+            entity.length()
+        );
+        push_string(line, entity.kind().as_str());
+        if let Some(url) = entity.url() {
+            line.push_str(",\"url\":");
+            push_string(line, url);
+        }
+        if let Some(user_id) = entity.user_id() {
+            // The server writes the whole user it knows, and a verdict holds
+            // the user's ID alone.
+            let _ = write!(line, ",\"user\":{{\"id\":{user_id}}}");
+        }
+        if let Some(language) = entity.language() {
+            line.push_str(",\"language\":");
+            push_string(line, language);
+        }
+        if let Some(custom_emoji_id) = entity.custom_emoji_id() {
+            line.push_str(",\"custom_emoji_id\":");
+            push_string(line, custom_emoji_id);
+        }
+        if let Some(unix_time) = entity.unix_time() {
+            let _ = write!(line, ",\"unix_time\":{unix_time}");
+        }
+        if let Some(date_time_format) = entity.date_time_format() {
+            line.push_str(",\"date_time_format\":");
+            push_string(line, date_time_format);
+        }
+        line.push('}');
+    }
+    line.push(']');
 }
 
 fn push_marks(line: &mut String, marks: &[Mark]) {
