@@ -41,13 +41,8 @@ const KEYWORDS: [&str; 34] = [
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Name {
-    /// Its components, outermost first: `Client::JsonMessage::store` has
-    /// three.
     components: Vec<String>,
-    /// The tokens of the leading parameters it gives: none for `()`, and
-    /// `None` for a name written without parentheses.
     parameters: Option<Vec<String>>,
-    /// The function it sits in, for `<name> in <function>()`.
     within: Option<Box<Name>>,
 }
 
@@ -175,14 +170,8 @@ pub(crate) struct Declarations {
 
 struct Declaration {
     path: Vec<String>,
-    /// The tokens of a function's parameters, and none for a macro or a TL name;
-    /// `None` for anything else.
     parameters: Option<Vec<String>>,
-    /// Where a function's body lies among the file's tokens; `None` for a
-    /// declaration without one.
     body: Option<Range<usize>>,
-    /// Where the declaration lies in the source, from its first token through
-    /// its body or its statement's end.
     code: Option<Range<usize>>,
 }
 
@@ -339,7 +328,6 @@ impl Declarations {
 struct Lexed {
     tokens: Vec<String>,
     spans: Vec<Range<usize>>,
-    /// Each `#define`'s name, with where its directive lies.
     macros: Vec<(String, Range<usize>)>,
 }
 
@@ -349,10 +337,6 @@ enum Literals {
     Kept,
 }
 
-/// Splits C++ source into tokens, leaving out comments and listing each
-/// `#define`; where `literals` drops them, it also leaves out string and
-/// character literals and preprocessor directives, and writes each number as
-/// `0`.
 fn lex(source: &str, literals: Literals) -> Lexed {
     let bytes = source.as_bytes();
     let mut tokens = Vec::new();
@@ -509,8 +493,6 @@ fn defined_macro(directive: &[u8]) -> Option<String> {
     (end > 0).then(|| String::from_utf8_lossy(&rest[..end]).into_owned())
 }
 
-/// Returns where a quoted literal opening at `at` ends; a quote left open
-/// ends at its line's end.
 pub(crate) fn quoted_end(bytes: &[u8], at: usize, quote: u8) -> usize {
     let mut end = at + 1;
     while let Some(&byte) = bytes.get(end) {
@@ -596,16 +578,13 @@ fn angle_start(tokens: &[String], close: usize) -> Option<usize> {
     None
 }
 
-/// A reader of the declarations in C++ tokens, which qualifies each by the
-/// classes it sits in and leaves namespaces out, as citations write them.
+// Qualifies each declaration by the classes it sits in and leaves namespaces
+// out, as citations write them.
 struct Scanner<'a> {
     tokens: &'a [String],
     spans: &'a [Range<usize>],
     at: usize,
-    /// Each open scope: a class with its qualified name, or `None` for a
-    /// namespace.
     scopes: Vec<Option<Vec<String>>>,
-    /// Where the `template` header of the next declaration opens.
     template: Option<usize>,
     entries: Vec<Declaration>,
 }
@@ -914,7 +893,6 @@ impl<'a> Scanner<'a> {
         }
     }
 
-    /// Moves past the statement's `;`, or to the `}` that closes its scope.
     fn skip_statement(&mut self) {
         while let Some(token) = self.peek(0) {
             match token {
@@ -1119,8 +1097,6 @@ impl<'a> Scanner<'a> {
     }
 }
 
-/// Reads the qualified name that ends `tokens`, which a function's
-/// parameters follow; `None` where they follow a keyword or nothing.
 fn name_before(tokens: &[String]) -> Option<Vec<String>> {
     let mut components = Vec::new();
     let mut end = tokens.len();

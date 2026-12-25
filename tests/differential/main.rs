@@ -21,7 +21,6 @@ use crate::support::reference::{self, Reference};
 // The seeds every run draws from, unless the weekly run names a fresh one.
 const SEEDS: [u64; 2] = [20_261_221, 20_261_222];
 
-/// The most bytes of requests one round of shrinking hands the reference.
 const ROUND_BYTES: usize = 16 << 20;
 
 const SHOWN_BYTES: usize = 500;
@@ -47,8 +46,6 @@ fn count() -> usize {
     })
 }
 
-/// Holds `check` to the pinned server on each field with its entities, failing
-/// with the smallest request found that still differs.
 fn compare(name: &str, fields: Vec<Vec<u8>>, entities: Vec<Entities>, seed: u64) {
     let method: Method = name
         .parse()
@@ -113,10 +110,9 @@ fn answer(
         .collect())
 }
 
-/// Returns `check`'s answer, or the panic it raises, so a panic shrinks and
-/// fails as a difference does.
 fn our_answer(method: Method, drawn: &Drawn) -> Result<Answer, String> {
     let entities = drawn.entities.bytes();
+    // A panic shrinks and fails as a difference does.
     panic::catch_unwind(|| {
         Answer::of_verdict(&check(
             &Request::new(method, &drawn.field).entities(&entities),
@@ -160,8 +156,6 @@ fn shrink(
     })
 }
 
-/// Returns the smallest request found that `rebuild` makes of `items` and that
-/// still differs.
 fn smallest<T: Clone>(
     reference: &Reference,
     name: &str,

@@ -19,15 +19,15 @@ pub(crate) const CHECKOUT: &str = "tests/data/telegram_bot_api";
 
 const DRIVER: &str = "the reference";
 
-/// The longest the driver may take to answer one request, its start included.
+// The longest the driver may take to answer one request, its start included.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Memory a build job may take, td's largest files among them.
+// Memory a build job may take, td's largest files among them.
 const MEMORY_PER_JOB: u64 = 3 << 29;
 
 const EXCERPT_BYTES: usize = 2000;
 
-/// The tests that build run in parallel, so their builds take turns.
+// The tests that build run in parallel, so their builds take turns.
 static BUILD: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Copy, Debug)]
@@ -43,8 +43,6 @@ pub(crate) struct Reference {
 }
 
 impl Reference {
-    /// Builds the driver, refusing a checkout at another pin, and reuses a
-    /// build left in place.
     pub(crate) fn build() -> Result<Self, Error> {
         let _build = BUILD.lock().unwrap_or_else(PoisonError::into_inner);
         let package = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -100,10 +98,6 @@ impl Reference {
         })
     }
 
-    /// Answers each request in one run of the driver, which keeps TDLib's
-    /// database in `folder`, returning its lines unchanged; a request the
-    /// driver ends on, or leaves unanswered past `ANSWER_TIMEOUT`, fails
-    /// naming its number.
     pub(crate) fn answer(
         &self,
         folder: &Path,
@@ -463,15 +457,14 @@ fn wait(child: &mut Child) -> Result<ExitStatus, Error> {
     }
 }
 
-/// Stops the driver, so no process outlives the run.
 fn end(child: &mut Child) {
     // A driver that already ended leaves nothing to stop or wait for.
     let _ = child.kill();
     let _ = child.wait();
 }
 
-/// Returns the end of a program's standard error, where a build reports what
-/// failed, short and sanitized as an error's excerpt must be.
+// The end of a program's standard error, where a build reports what failed,
+// short and sanitized as an error's excerpt must be.
 fn excerpt(stderr: &[u8]) -> String {
     let start = stderr.len().saturating_sub(EXCERPT_BYTES);
     let mut text = String::new();
@@ -534,8 +527,7 @@ mod tests {
 
     use crate::support::errors::report;
 
-    /// Returns each text with the verdict line derived by hand from the pinned
-    /// code.
+    // Each text with the verdict line derived by hand from the pinned code.
     fn texts() -> Vec<(&'static str, Vec<u8>, String)> {
         let refused = |description: &str| {
             format!(r#"{{"ok":false,"error_code":400,"description":"Bad Request: {description}"}}"#)

@@ -1,6 +1,5 @@
 use std::error;
 
-/// Writes `err` followed by each of its causes.
 pub(crate) fn report(err: &dyn error::Error) -> String {
     let mut text = err.to_string();
     let mut source = err.source();

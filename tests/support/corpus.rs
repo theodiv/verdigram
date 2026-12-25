@@ -7,24 +7,17 @@ use std::path::{Path, PathBuf};
 
 const CORPUS: &str = "tests/data/corpus";
 
-/// The names Windows reserves for its devices.
 const WINDOWS_DEVICES: [&str; 22] = [
     "aux", "con", "nul", "prn", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
     "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
 ];
 
-/// A case of the corpus: a request, with the line the reference answered it
-/// with.
 #[derive(Debug)]
 pub(crate) struct Case {
-    /// The method's name and the case's, as `sendMessage/plain`.
     pub(crate) name: String,
-    /// The method's name as the Bot API's documentation writes it.
     pub(crate) method: String,
     pub(crate) field: Vec<u8>,
-    /// The field's entities, empty where the case gives none.
     pub(crate) entities: Vec<u8>,
-    /// The reference's line, its line feed included.
     pub(crate) verdict: Vec<u8>,
 }
 
@@ -60,9 +53,6 @@ impl error::Error for Error {
     }
 }
 
-/// Reads each case of the corpus of the package in `package`, a folder per
-/// method, each case its field in `<case>.text`, its entities, where it gives
-/// any, in `<case>.entities`, and its line in `<case>.verdict`, sorted by name.
 pub(crate) fn read(package: &Path) -> Result<Vec<Case>, Error> {
     let mut cases = Vec::new();
     for folder in entries(&package.join(CORPUS))? {
@@ -111,7 +101,6 @@ pub(crate) fn read(package: &Path) -> Result<Vec<Case>, Error> {
     Ok(cases)
 }
 
-/// Returns the paths in `folder`, sorted.
 fn entries(folder: &Path) -> Result<Vec<PathBuf>, Error> {
     let io_error = |source| Error::Io {
         path: folder.to_owned(),
@@ -126,8 +115,6 @@ fn entries(folder: &Path) -> Result<Vec<PathBuf>, Error> {
     Ok(paths)
 }
 
-/// Returns whether Windows reserves a file's name, as it reserves each device's
-/// name with any extension.
 fn windows_reserves(name: &str) -> bool {
     let device = name.split('.').next().unwrap_or_default();
     WINDOWS_DEVICES
