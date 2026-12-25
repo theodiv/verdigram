@@ -65,9 +65,9 @@ escaped as the server escapes the strings it writes, a character past ASCII as a
 - A refusal, `{"ok":false,"error_code":…,"description":…,"marks":[…]}`, holds in
   its first three keys the error object the Bot API returns.
 
-Each mark, `{"kind":…,"depends_on":…,"entities":[…]}`, names what it concerns,
-such as `field_length`, the party that decides it, `backend` or `build`, and the
-indices of the entities it concerns, `[]` for the whole field.
+Each mark, `{"kind":…,"depends_on":…,"entities":null}`, names what it concerns,
+`field_length` or `entity_survival`, and the party that decides it, `backend` or
+`build`; its `entities` is `null`, since each mark concerns the whole field.
 
 `--pin` writes one JSON line of `bot_api_version`, `bot_api_commit`,
 `tdlib_version`, and `tdlib_commit`, the releases and the commits of the pinned

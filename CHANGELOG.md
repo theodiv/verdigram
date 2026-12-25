@@ -15,6 +15,14 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   an `EntityKind`.
 - Add `--entities` and `--entities-file`, which check `sendMessage`'s `entities`
   and write the entities read back.
+- Add the `EntitySurvival` mark for a text mention or a custom emoji that
+  Telegram's servers may drop.
+- Add `Mark::scope` and `MarkScope`, the part of a verdict that a mark concerns.
+
+### Changed
+
+- **Breaking:** Write a whole-field mark's `entities` as `null`, not `[]`; read
+  `null` as the whole field.
 
 ## [0.1.0] - 2026-12-22
 

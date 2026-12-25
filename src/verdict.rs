@@ -206,11 +206,12 @@ impl Refused {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mark {
     kind: MarkKind,
+    scope: MarkScope,
 }
 
 impl Mark {
-    pub(crate) fn new(kind: MarkKind) -> Self {
-        Self { kind }
+    pub(crate) fn new(kind: MarkKind, scope: MarkScope) -> Self {
+        Self { kind, scope }
     }
 
     /// Returns what the mark concerns.
@@ -221,8 +222,13 @@ impl Mark {
     /// Returns the party that decides what the mark concerns.
     pub fn depends_on(&self) -> DependsOn {
         match self.kind {
-            MarkKind::FieldLength => DependsOn::Backend,
+            MarkKind::FieldLength | MarkKind::EntitySurvival => DependsOn::Backend,
         }
+    }
+
+    /// Returns the part of the verdict that the mark concerns.
+    pub fn scope(&self) -> &MarkScope {
+        &self.scope
     }
 }
 
@@ -233,6 +239,12 @@ pub enum MarkKind {
     /// The field's length, which Telegram's servers may refuse though the
     /// pinned server accepts it.
     FieldLength,
+    /// A text mention or a custom emoji that the pinned server sends, which
+    /// Telegram's servers may drop.
+    ///
+    /// A verdict leaves each text mention out, since a check knows no user,
+    /// where a bot whose server knows the user reads it back.
+    EntitySurvival,
 }
 
 impl MarkKind {
@@ -241,8 +253,17 @@ impl MarkKind {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::FieldLength => "field_length",
+            Self::EntitySurvival => "entity_survival",
         }
     }
+}
+
+/// The part of a verdict that a mark concerns.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum MarkScope {
+    /// The whole field: its text, its entities, and whether it is accepted.
+    Field,
 }
 
 /// The party that decides what a mark concerns.
