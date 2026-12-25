@@ -95,9 +95,9 @@ fn push_marks(line: &mut String, marks: &[Mark]) {
         push_string(line, mark.kind().as_str());
         line.push_str(",\"depends_on\":");
         push_string(line, mark.depends_on().as_str());
-        // Each mark a check raises concerns the whole field, so it names no
-        // entity.
-        line.push_str(",\"entities\":[]}");
+        // A mark's scope is always the whole field, which the line writes
+        // as null.
+        line.push_str(",\"entities\":null}");
     }
     line.push(']');
 }

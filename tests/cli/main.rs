@@ -177,7 +177,8 @@ fn a_text_past_4096_utf16_code_units_is_marked_in_its_line() {
     let line = String::from_utf8_lossy(&out.stdout);
     assert!(
         line.ends_with(
-            ",\"marks\":[{\"kind\":\"field_length\",\"depends_on\":\"backend\",\"entities\":[]}]}\n"
+            ",\"marks\":[{\"kind\":\"field_length\",\"depends_on\":\"backend\",\
+             \"entities\":null}]}\n"
         ),
         "{}",
         &line[line.len().saturating_sub(120)..]

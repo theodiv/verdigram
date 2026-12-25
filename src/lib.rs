@@ -46,7 +46,9 @@ mod verdict;
 
 pub use check::{Method, PIN, Pin, Request, check};
 pub use error::Error;
-pub use verdict::{Accepted, DependsOn, Entity, EntityKind, Mark, MarkKind, Refused, Verdict};
+pub use verdict::{
+    Accepted, DependsOn, Entity, EntityKind, Mark, MarkKind, MarkScope, Refused, Verdict,
+};
 
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]

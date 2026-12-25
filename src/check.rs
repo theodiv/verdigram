@@ -19,7 +19,7 @@ use crate::tdlib::user_id::UserId;
 use crate::tdlib::user_manager::UserManager;
 use crate::tdutils::status::Status;
 use crate::tdutils::utf8::utf8_utf16_length;
-use crate::verdict::{Accepted, Entity, EntityKind, Mark, MarkKind, Refused, Verdict};
+use crate::verdict::{Accepted, Entity, EntityKind, Mark, MarkKind, MarkScope, Refused, Verdict};
 
 /// The pins of the code that decides each verdict.
 pub const PIN: Pin = Pin {
@@ -185,11 +185,10 @@ fn send_message(field: &[u8], entities: &[u8]) -> Verdict {
     // The send query encodes the text's entities as Telegram's servers take
     // them (td/telegram/MessagesManager.cpp, SendMessageQuery::send()).
     let text = get_message_content_text(&content.content);
-    let marks = text_marks(&text.text);
-    let entities = echo(
-        &td,
-        get_input_message_entities(&td.user_manager, &text.entities),
-    );
+    let sent = get_input_message_entities(&td.user_manager, &text.entities);
+    let mut marks = text_marks(&text.text);
+    marks.extend(entity_marks(&sent));
+    let entities = echo(&td, sent);
 
     // TDLib reads the sent message back, and the server writes it as the bot
     // gets it (telegram-bot-api/Client.cpp, Client::on_message_send_succeeded()).
@@ -248,10 +247,30 @@ fn text_marks(text: &[u8]) -> Vec<Mark> {
     // limit in UTF-16 code units (td/telegram/MessageContent.cpp,
     // create_input_message_content()).
     if utf8_utf16_length(text) > TEXT_LENGTH_MAX {
-        vec![Mark::new(MarkKind::FieldLength)]
+        vec![Mark::new(MarkKind::FieldLength, MarkScope::Field)]
     } else {
         Vec::new()
     }
+}
+
+fn entity_marks(sent: &[MessageEntity]) -> Vec<Mark> {
+    // Keeping or dropping a text mention or a custom emoji also changes the
+    // bold, italic, underline, strikethrough, and spoiler entities split at its
+    // edges, and the text where trimming stops at it, so the whole field
+    // depends on it.
+    if sent.iter().any(survival_is_decided_by_telegram) {
+        vec![Mark::new(MarkKind::EntitySurvival, MarkScope::Field)]
+    } else {
+        Vec::new()
+    }
+}
+
+fn survival_is_decided_by_telegram(entity: &MessageEntity) -> bool {
+    matches!(
+        entity,
+        MessageEntity::InputMessageEntityMentionName { .. }
+            | MessageEntity::MessageEntityCustomEmoji { .. }
+    )
 }
 
 /// Returns the entities Telegram's servers send back with a message, which are

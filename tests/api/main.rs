@@ -5,16 +5,16 @@ mod support;
 
 mod corpus;
 
-use verdigram::{DependsOn, Error, MarkKind, Method, Request, Verdict, check};
+use verdigram::{DependsOn, Error, MarkKind, MarkScope, Method, Request, Verdict, check};
 
-fn marks(verdict: &Verdict) -> Vec<(MarkKind, DependsOn)> {
+fn marks(verdict: &Verdict) -> Vec<(MarkKind, DependsOn, MarkScope)> {
     let marks = match verdict {
         Verdict::Accepted(accepted) => accepted.marks(),
         Verdict::Refused(refused) => refused.marks(),
     };
     marks
         .iter()
-        .map(|mark| (mark.kind(), mark.depends_on()))
+        .map(|mark| (mark.kind(), mark.depends_on(), mark.scope().clone()))
         .collect()
 }
 
@@ -76,7 +76,7 @@ fn an_unsupported_names_error_escapes_its_control_characters() {
 #[test]
 fn a_text_past_4096_utf16_code_units_is_marked_as_one_telegrams_servers_may_refuse() {
     let smile = "\u{1f600}";
-    let field_length = vec![(MarkKind::FieldLength, DependsOn::Backend)];
+    let field_length = vec![(MarkKind::FieldLength, DependsOn::Backend, MarkScope::Field)];
     for (case, text, expected) in [
         (
             "one code unit under the limit",
@@ -103,12 +103,105 @@ fn a_text_past_4096_utf16_code_units_is_marked_as_one_telegrams_servers_may_refu
 }
 
 #[test]
+fn a_text_mention_or_a_custom_emoji_sent_marks_the_field_as_telegrams_servers_decide_it() {
+    let survival = vec![(
+        MarkKind::EntitySurvival,
+        DependsOn::Backend,
+        MarkScope::Field,
+    )];
+    let mention = r#"{"type":"text_mention","offset":0,"length":3,"user":{"id":7}}"#;
+    let emoji = r#"{"type":"custom_emoji","offset":4,"length":2,"custom_emoji_id":"1"}"#;
+    for (case, entities, expected) in [
+        ("a text mention", format!("[{mention}]"), survival.clone()),
+        (
+            "a link to a user, which TDLib takes as a text mention",
+            r#"[{"type":"text_link","offset":0,"length":3,"url":"tg://user?id=7"}]"#.to_owned(),
+            survival.clone(),
+        ),
+        (
+            "a text mention of the bot",
+            r#"[{"type":"text_mention","offset":0,"length":3,"user":{"id":987654321}}]"#.to_owned(),
+            survival.clone(),
+        ),
+        ("a custom emoji", format!("[{emoji}]"), survival.clone()),
+        (
+            "a text mention and a custom emoji, under one mark",
+            format!("[{mention},{emoji}]"),
+            survival.clone(),
+        ),
+        (
+            "a text mention inside a code block, which TDLib drops before it sends",
+            format!(r#"[{{"type":"pre","offset":0,"length":6}},{mention}]"#),
+            vec![],
+        ),
+        (
+            "a bold text",
+            r#"[{"type":"bold","offset":0,"length":3}]"#.to_owned(),
+            vec![],
+        ),
+        // TDLib refuses a mention of an invalid user.
+        (
+            "a refused text mention",
+            r#"[{"type":"text_mention","offset":0,"length":3,"user":{"id":0}}]"#.to_owned(),
+            vec![],
+        ),
+        ("no entities", String::new(), vec![]),
+    ] {
+        let verdict = check(
+            &Request::new(Method::SendMessage, "Ann \u{1f600}".as_bytes())
+                .entities(entities.as_bytes()),
+        );
+        assert_eq!(marks(&verdict), expected, "{case}");
+    }
+}
+
+#[test]
+fn an_entity_past_the_encodings_cap_takes_the_mark_only_where_tdlib_still_sends_it() {
+    // TDLib sends 100 entities at most, custom emoji aside, so a mention past
+    // 100 `code` entities never reaches Telegram's servers.
+    let codes: Vec<String> = (0..100)
+        .map(|i| format!(r#"{{"type":"code","offset":{},"length":1}}"#, 2 * i))
+        .collect();
+    let survival = vec![(
+        MarkKind::EntitySurvival,
+        DependsOn::Backend,
+        MarkScope::Field,
+    )];
+    for (case, last_text, last, expected) in [
+        (
+            "a text mention",
+            "Ann",
+            r#"{"type":"text_mention","offset":200,"length":3,"user":{"id":7}}"#,
+            vec![],
+        ),
+        (
+            "a custom emoji",
+            "\u{1f600}",
+            r#"{"type":"custom_emoji","offset":200,"length":2,"custom_emoji_id":"1"}"#,
+            survival,
+        ),
+    ] {
+        let text = format!("{}{last_text}", "a ".repeat(100));
+        let entities = format!("[{},{last}]", codes.join(","));
+        let verdict = check(
+            &Request::new(Method::SendMessage, text.as_bytes()).entities(entities.as_bytes()),
+        );
+        assert_eq!(marks(&verdict), expected, "{case}");
+    }
+}
+
+#[test]
 fn a_marks_kind_and_party_take_the_names_the_verdict_line_writes() {
     for (case, name, expected) in [
         (
             "field_length",
             MarkKind::FieldLength.as_str(),
             "field_length",
+        ),
+        (
+            "entity_survival",
+            MarkKind::EntitySurvival.as_str(),
+            "entity_survival",
         ),
         ("backend", DependsOn::Backend.as_str(), "backend"),
         ("build", DependsOn::Build.as_str(), "build"),
