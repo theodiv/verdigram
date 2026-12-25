@@ -1,18 +1,18 @@
 use crate::support::fields::Random;
 
-/// The deepest nesting the server's JSON decoding takes, counting the outer
-/// array (tdutils/td/utils/JsonBuilder.h, json_decode()).
+// The deepest nesting the server's JSON decoding takes, counting the outer
+// array (tdutils/td/utils/JsonBuilder.h, json_decode()).
 const DEPTH_MAX: usize = 101;
 
-/// The byte at which TDLib's cleaning cuts a longer string, before the first
-/// character that starts there or later
-/// (td/telegram/misc.cpp, clean_input_string()).
+// The byte at which TDLib's cleaning cuts a longer string, before the first
+// character that starts there or later
+// (td/telegram/misc.cpp, clean_input_string()).
 const CUT_BYTES: usize = 34_996;
 
 const SPACES: [&[u8]; 3] = [b" ", b"\n\t", b"\r\n "];
 
-/// Offsets and lengths at and past the edges of the `int` the server reads
-/// them as.
+// Offsets and lengths at and past the edges of the `int` the server reads
+// them as.
 const EDGES: [i64; 6] = [
     2_147_483_647,
     -2_147_483_648,
@@ -22,8 +22,6 @@ const EDGES: [i64; 6] = [
     1 << 40,
 ];
 
-/// Values that are no array of members: other JSON, and JSON that each of the
-/// decoder's errors refuses.
 const VALUES: [&[u8]; 26] = [
     b"null",
     b"1",
@@ -53,9 +51,6 @@ const VALUES: [&[u8]; 26] = [
     b"[{\"type\":\"bold\"",
 ];
 
-/// Members that hold no entity: no object, an object short of a field or with
-/// one of the wrong form, a type the server does not take, or JSON the decoder
-/// refuses, which leaves the whole array unread.
 const FLAWED: [&[u8]; 27] = [
     b"1",
     b"null",
@@ -86,9 +81,6 @@ const FLAWED: [&[u8]; 27] = [
     b"{\"type\":\"bold\\ud800\",\"offset\":0,\"length\":1}",
 ];
 
-/// Members that a lenient reading takes as a `bold` at offset 0 and length 1:
-/// a key twice, an escape of a letter or of nothing known, and a field the
-/// server does not read.
 const LENIENT: [&[u8]; 5] = [
     b"{\"type\":\"bold\",\"offset\":0,\"length\":1,\"type\":\"italic\"}",
     b"{\"type\":\"bo\\ld\",\"offset\":0,\"length\":1}",
@@ -97,9 +89,9 @@ const LENIENT: [&[u8]; 5] = [
     b"{\"type\":\"bold\",\"offset\":0,\"length\":1,\"extra\":[{\"a\":[]}]}",
 ];
 
-/// The bracketed IPv6 hosts a text link takes, each a form that every C
-/// library's `inet_pton` parses, or refuses, alike, so no build decides the
-/// verdict.
+// The bracketed IPv6 hosts a text link takes, each a form that every C
+// library's `inet_pton` parses, or refuses, alike, so no build decides the
+// verdict.
 const IPV6_HOSTS: [&str; 4] = ["[::1]", "[2001:db8::1]", "[]", "[1::2::3]"];
 
 const URLS: [&[u8]; 16] = [
@@ -257,8 +249,8 @@ const OTHER_DATE_TIME_FORMATS: [&[u8]; 7] = [
     b",\"date_time_format\":\"r \"",
 ];
 
-/// The kinds the server drops when a bot sends them
-/// (telegram-bot-api/Client.cpp, Client::get_text_entity_type()).
+// The kinds the server drops when a bot sends them
+// (telegram-bot-api/Client.cpp, Client::get_text_entity_type()).
 const FOUND_KINDS: [&[u8]; 9] = [
     b"mention",
     b"hashtag",
@@ -273,13 +265,10 @@ const FOUND_KINDS: [&[u8]; 9] = [
 
 #[derive(Clone, Copy)]
 enum Kind {
-    /// A kind with no field but its type, its offset, and its length.
     Plain(&'static [u8]),
     Pre,
-    /// `text_link` or `text_mention`, whichever its request takes.
     Link,
     CustomEmoji,
-    /// `blockquote` or `expandable_blockquote`, whichever its request takes.
     Quote,
     DateTime,
 }
@@ -304,8 +293,6 @@ pub(crate) enum Entities {
         members: Vec<Member>,
         space: &'static [u8],
     },
-    /// Bytes that are no array of members, such as `null` or no JSON; none
-    /// sends no entities.
     Value(Vec<u8>),
 }
 
@@ -332,8 +319,6 @@ impl Entities {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Member {
-    /// An entity of `kind`, with `fields` after its length, and its offset and
-    /// its length written as JSON strings where `quoted`.
     Entity {
         kind: &'static [u8],
         offset: i64,
@@ -341,7 +326,6 @@ pub(crate) enum Member {
         quoted: bool,
         fields: Vec<u8>,
     },
-    /// A member as it stands, one of `FLAWED` or `LENIENT`.
     Flawed(&'static [u8]),
 }
 
@@ -386,13 +370,10 @@ impl Member {
     }
 }
 
-/// The form each kind with fields of its own takes in one request, so entities
-/// the sort leaves tied are alike, whatever order a build's sort gives them.
+// The form each kind with fields of its own takes in one request, so entities
+// the sort leaves tied are alike, whatever order a build's sort gives them.
 struct Forms {
-    /// `text_link` with its URL, or `text_mention` with its user, never both,
-    /// since the sort ranks the two alike.
     link: (&'static [u8], Vec<u8>),
-    /// `blockquote` or `expandable_blockquote`, never both, as `link`.
     quote: &'static [u8],
     language: Vec<u8>,
     custom_emoji_id: &'static [u8],
@@ -454,9 +435,8 @@ impl Forms {
     }
 }
 
-/// Draws the entities beside each of `fields` from a stream of their own, so a
-/// seed's fields stay as `draw_fields` draws them.
 pub(crate) fn draw_entities(seed: u64, fields: &[Vec<u8>]) -> Vec<Entities> {
+    // A stream of its own, so a seed's fields stay as `draw_fields` draws them.
     let mut random = Random(!seed);
     fields
         .iter()
@@ -541,7 +521,6 @@ fn draw_members(random: &mut Random, field: &[u8]) -> Vec<Member> {
     members
 }
 
-/// Draws an entity's offset and length for a field of `units` UTF-16 code units.
 fn draw_range(random: &mut Random, units: i64) -> (i64, i64) {
     let offset = match random.below(40) {
         0 => units + 1,
@@ -561,8 +540,6 @@ fn draw_range(random: &mut Random, units: i64) -> (i64, i64) {
     (offset, length)
 }
 
-/// Returns the JSON string field `key`, run past the byte where TDLib's cleaning
-/// cuts it, with two-byte characters across the cut.
 fn past_cleaning(random: &mut Random, key: &[u8], prefix: &[u8]) -> Vec<u8> {
     let ascii = CUT_BYTES - prefix.len() - random.below(16);
     [

@@ -1,29 +1,29 @@
-/// The server's cap
-/// (telegram-bot-api/Client.cpp, Client::get_formatted_text()).
+// The server's cap
+// (telegram-bot-api/Client.cpp, Client::get_formatted_text()).
 const TEXT_BYTES_MAX: usize = 1 << 15;
 
-/// TDLib's limit
-/// (td/telegram/MessageContent.cpp, create_input_message_content()).
+// TDLib's limit
+// (td/telegram/MessageContent.cpp, create_input_message_content()).
 const TEXT_CODE_POINTS_MAX: usize = 4096;
 
-/// Characters TDLib's cleaning drops
-/// (td/telegram/misc.cpp, clean_input_string()).
+// Characters TDLib's cleaning drops
+// (td/telegram/misc.cpp, clean_input_string()).
 const DROPPED: [&str; 10] = [
     "\u{2028}", "\u{2029}", "\u{202a}", "\u{202b}", "\u{202c}", "\u{202d}", "\u{202e}", "\u{333}",
     "\u{33f}", "\u{30a}",
 ];
 
-/// Characters a text of nothing else counts as empty
-/// (td/telegram/misc.cpp, strip_empty_characters()).
+// Characters a text of nothing else counts as empty
+// (td/telegram/misc.cpp, strip_empty_characters()).
 const EMPTY: [&str; 23] = [
     "\u{1680}", "\u{180e}", "\u{2000}", "\u{2001}", "\u{2002}", "\u{2003}", "\u{2004}", "\u{2005}",
     "\u{2006}", "\u{2007}", "\u{2008}", "\u{2009}", "\u{200a}", "\u{202f}", "\u{205f}", "\u{2800}",
     "\u{3000}", "\u{fffc}", "\u{200b}", "\u{200c}", "\u{200d}", "\u{feff}", "\u{a0}",
 ];
 
-/// Characters next to those that cleaning and the test of emptiness look for,
-/// so each byte comparison also fails, and those at the edges of UTF-8's
-/// lengths and of the surrogates.
+// Characters next to those that cleaning and the test of emptiness look for,
+// so each byte comparison also fails, and those at the edges of UTF-8's
+// lengths and of the surrogates.
 const NEAR: [&str; 29] = [
     "\u{2027}",
     "\u{2010}",
@@ -56,8 +56,8 @@ const NEAR: [&str; 29] = [
     "\u{10ffff}",
 ];
 
-/// Text that TDLib finds entities in, between spaces that keep it apart from
-/// the pieces beside it (td/telegram/MessageEntity.cpp, find_entities()).
+// Text that TDLib finds entities in, between spaces that keep it apart from
+// the pieces beside it (td/telegram/MessageEntity.cpp, find_entities()).
 const FOUND: [&str; 15] = [
     " @username ",
     " @a_bot ",
@@ -76,8 +76,8 @@ const FOUND: [&str; 15] = [
     " 4242 4242 4242 4242 ",
 ];
 
-/// Bytes that are no UTF-8, a row for each test of TDLib's check that they
-/// fail (tdutils/td/utils/utf8.cpp, check_utf8()).
+// Bytes that are no UTF-8, a row for each test of TDLib's check that they
+// fail (tdutils/td/utils/utf8.cpp, check_utf8()).
 #[rustfmt::skip]
 const INVALID: [&[u8]; 19] = [
     b"\x80", b"\xbf",                                              // a continuation byte first
@@ -90,15 +90,14 @@ const INVALID: [&[u8]; 19] = [
     b"\xf8", b"\xfe", b"\xff",                                     // no character's first byte
 ];
 
-/// A kind of piece a field is drawn from.
 #[derive(Clone, Copy, PartialEq)]
 enum Class {
     Ascii,
     Blank,
     Control,
     Dropped,
-    /// Runs that cleaning rewrites
-    /// (td/telegram/misc.cpp, replace_offending_characters()).
+    // Runs that cleaning rewrites
+    // (td/telegram/misc.cpp, replace_offending_characters()).
     Marks,
     Empty,
     Near,
@@ -120,8 +119,8 @@ const CLASSES: [Class; 10] = [
     Class::Invalid,
 ];
 
-/// SplitMix64, so a seed draws the same fields on every platform and with every
-/// Rust release.
+// SplitMix64, so a seed draws the same fields on every platform and with every
+// Rust release.
 pub(crate) struct Random(pub(crate) u64);
 
 impl Random {
@@ -187,7 +186,6 @@ fn draw_field(random: &mut Random) -> Vec<u8> {
     field
 }
 
-/// Draws the classes a field's pieces come from.
 fn draw_palette(random: &mut Random) -> Vec<Class> {
     let mut palette: Vec<Class> = (0..=random.below(4))
         .map(|_| random.pick(&CLASSES))
@@ -243,7 +241,7 @@ fn encode(code_point: u32) -> Vec<u8> {
         .into_bytes()
 }
 
-/// Counts as TDLib does (tdutils/td/utils/utf8.h, utf8_length()).
+// Counts as TDLib does (tdutils/td/utils/utf8.h, utf8_length()).
 fn count_code_points(bytes: &[u8]) -> usize {
     bytes.iter().filter(|&&byte| byte & 0xc0 != 0x80).count()
 }

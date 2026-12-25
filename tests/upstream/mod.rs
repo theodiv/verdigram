@@ -8,8 +8,6 @@ use crate::tdutils::json_builder::JsonValue;
 
 const CHECKOUT: &str = "tests/data/telegram_bot_api";
 
-/// Returns a file of the pinned TDLib, or `None` where the clone holds no
-/// checkout to read it from.
 pub(crate) fn pinned_source(path: &str) -> Option<String> {
     let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join(CHECKOUT);
     if !checkout.join(".git").exists() {
@@ -23,10 +21,10 @@ pub(crate) fn pinned_source(path: &str) -> Option<String> {
     Some(fs::read_to_string(&file).unwrap_or_else(|err| panic!("{}: {err}", file.display())))
 }
 
-/// Writes `value` as upstream's encoder does, without spaces and each string
-/// escaped (tdutils/td/utils/JsonBuilder.h, json_encode();
-/// tdutils/td/utils/JsonBuilder.cpp,
-/// operator<<(StringBuilder &sb, const JsonString &val)).
+// Writes `value` as upstream's encoder does, without spaces and each string
+// escaped (tdutils/td/utils/JsonBuilder.h, json_encode();
+// tdutils/td/utils/JsonBuilder.cpp,
+// operator<<(StringBuilder &sb, const JsonString &val)).
 pub(crate) fn json_encode(value: &JsonValue) -> Vec<u8> {
     let mut result = Vec::new();
     store(value, &mut result);

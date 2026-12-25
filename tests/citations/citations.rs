@@ -9,8 +9,6 @@ use crate::declarations::{Declarations, Missing, Name, find_from, name, quoted_e
 
 const BOT_API_PREFIX: &str = "telegram-bot-api/";
 
-/// Each project a ported module's header can name, with its folder in the
-/// checkout and the constant that pins it.
 const PROJECTS: [(&str, &str, &str); 2] = [
     ("telegram-bot-api", "", "BOT_API_COMMIT"),
     ("TDLib", "td", "TDLIB_COMMIT"),
@@ -20,7 +18,6 @@ const EXTENSIONS: [&str; 6] = [".cpp", ".cc", ".c", ".h", ".hpp", ".tl"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Citation {
-    /// The line of the comment the citation starts on, counted from 1.
     pub(crate) line: usize,
     pub(crate) path: String,
     pub(crate) cited: Cited,
@@ -40,13 +37,8 @@ impl fmt::Display for Citation {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Cited {
-    File {
-        project: String,
-        constant: String,
-    },
+    File { project: String, constant: String },
     Name(Name),
-    /// Nothing that reads as a name, after a path that reads as one: the
-    /// citation's whole text.
     Unreadable(String),
 }
 
@@ -102,9 +94,6 @@ impl From<Missing> for Error {
     }
 }
 
-/// Finds each citation in the line comments of a source file, a comment of
-/// several lines read as one text, whether it starts its line or follows
-/// code.
 pub(crate) fn find(source: &str) -> Vec<Citation> {
     let mut citations = Vec::new();
     let mut comment = Comment::default();
@@ -138,8 +127,6 @@ fn comment_start(line: &str) -> Option<usize> {
     None
 }
 
-/// Returns where a character literal opening at `at` ends; a quote that opens
-/// none, such as a Rust lifetime's, ends right after itself.
 fn character_end(bytes: &[u8], at: usize) -> usize {
     if bytes.get(at + 1) == Some(&b'\\') {
         return find_from(bytes, at + 2, b"'").map_or(at + 1, |end| end + 1);
@@ -147,6 +134,8 @@ fn character_end(bytes: &[u8], at: usize) -> usize {
     if bytes.get(at + 2) == Some(&b'\'') {
         return at + 3;
     }
+    // A quote that opens no literal, such as a Rust lifetime's, ends right
+    // after itself.
     at + 1
 }
 
@@ -228,7 +217,6 @@ pub(crate) fn stays_in_its_folder(path: &str) -> bool {
 #[derive(Default)]
 struct Comment {
     text: String,
-    /// Each line's first byte in `text`, with the line's number.
     starts: Vec<(usize, usize)>,
 }
 
@@ -342,8 +330,6 @@ fn sentence_end(text: &str) -> usize {
     text.len()
 }
 
-/// Reads a module header's `<files> of <project> at the commit in
-/// <constant>`.
 fn header(sentence: &str) -> Option<(Vec<String>, String, String)> {
     let (head, constant) = sentence.split_once(" at the commit in ")?;
     let (files, project) = head.rsplit_once(" of ")?;
@@ -368,8 +354,6 @@ fn leading_path(text: &str) -> Option<(String, &str)> {
     cited.then(|| (path.to_owned(), &text[path.len()..]))
 }
 
-/// Returns where the parenthesis closes whose opening one comes right
-/// before `text`.
 fn closing(text: &str) -> Option<usize> {
     let mut depth = 1_usize;
     for (index, byte) in text.bytes().enumerate() {
@@ -406,8 +390,6 @@ fn split_top(text: &str, separator: char) -> Vec<&str> {
     parts
 }
 
-/// Reads the names a citation lists after its path, up to the first part
-/// that is no name, such as a qualifier.
 fn names(text: &str) -> Vec<Name> {
     split_top(text, ',')
         .into_iter()

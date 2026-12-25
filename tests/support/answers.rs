@@ -3,12 +3,11 @@ use std::fmt;
 
 use verdigram::{Entity, Verdict};
 
-/// The part of a verdict the reference answers with.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Answer {
     Accepted {
         text: String,
-        /// Each entity's fields, in the order the server writes them.
+        // Each entity's fields, in the order the server writes them.
         entities: Vec<Vec<(String, Json)>>,
     },
     Refused {
@@ -31,8 +30,6 @@ impl Answer {
         }
     }
 
-    /// Reads the reference's line, without its line feed: an acceptance or a
-    /// refusal, each with its keys in the order the server writes them.
     pub(crate) fn of_line(line: &[u8]) -> Result<Self, LineError> {
         let mut reader = Reader { bytes: line, at: 0 };
         let value = reader.value()?;
@@ -78,7 +75,6 @@ impl Answer {
         }
     }
 
-    /// Returns the answer's form cut to a length a failure's message can show.
     pub(crate) fn excerpt(&self) -> String {
         let text = format!("{self:?}");
         match text.char_indices().nth(200) {
@@ -113,8 +109,7 @@ impl fmt::Display for LineError {
 
 impl error::Error for LineError {}
 
-/// A value of the JSON the reference writes, which holds no null and no
-/// fraction.
+// The JSON the reference writes holds no null and no fraction.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Json {
     Bool(bool),
@@ -124,7 +119,6 @@ pub(crate) enum Json {
     Object(Vec<(String, Json)>),
 }
 
-/// Returns an entity's fields in the order the server writes them.
 fn fields(entity: &Entity) -> Vec<(String, Json)> {
     let mut fields = vec![
         ("offset".to_owned(), Json::Number(entity.offset().into())),
@@ -167,7 +161,7 @@ fn fields(entity: &Entity) -> Vec<(String, Json)> {
     fields
 }
 
-/// Reads JSON as the reference writes it, with no space between its tokens.
+// The reference writes JSON with no space between its tokens.
 struct Reader<'a> {
     bytes: &'a [u8],
     at: usize,
@@ -240,8 +234,6 @@ impl Reader<'_> {
         Ok(text)
     }
 
-    /// Reads an escape after its backslash, a UTF-16 surrogate pair as one
-    /// character.
     fn escape(&mut self) -> Result<char, LineError> {
         let byte = *self
             .bytes
