@@ -5,7 +5,7 @@
 // (arseny30@gmail.com) 2014-2026. Distributed under the Boost Software License,
 // Version 1.0; see LICENSE-BOOST.
 
-use crate::runtime::sort;
+use crate::runtime::{Recorder, sort};
 use crate::tdlib::message_entity::{MessageEntity, Type, fix_formatted_text};
 use crate::tdlib::user_id::UserId;
 use crate::tdutils::utf8::{utf8_utf16_length, utf8_utf16_substr};
@@ -99,6 +99,7 @@ fn check_fix_formatted_text(
         true,
         skip_trim,
         None,
+        &mut Recorder::default(),
     );
     assert!(result.is_ok(), "{str:02x?} {entities:?}: {result:?}");
     assert_eq!(expected_str, fixed_str, "{str:02x?} {entities:?}");
@@ -128,6 +129,7 @@ fn check_fix_formatted_text_fails(
         true,
         skip_trim,
         None,
+        &mut Recorder::default(),
     );
     assert!(result.is_err(), "{str:02x?} {entities:?}");
 }
@@ -412,7 +414,11 @@ fn message_entities_fix_formatted_text() {
                         ];
                         let mut fixed_entities = entities.clone();
                         fixed_entities.pop();
-                        sort(&mut fixed_entities, MessageEntity::less);
+                        sort(
+                            &mut fixed_entities,
+                            MessageEntity::less,
+                            &mut Recorder::default(),
+                        );
                         if fixed_entities[0].offset + fixed_entities[0].length
                             > fixed_entities[1].offset
                         {
@@ -950,6 +956,7 @@ fn message_entities_fix_formatted_text() {
             true,
             false,
             None,
+            &mut Recorder::default(),
         );
         assert!(result.is_ok(), "{input:?}: {result:?}");
         let new_type_mask = get_type_mask(str.len(), &entities);

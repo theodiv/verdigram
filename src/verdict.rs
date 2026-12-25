@@ -223,7 +223,7 @@ impl Mark {
     pub fn depends_on(&self) -> DependsOn {
         match self.kind {
             MarkKind::FieldLength | MarkKind::EntitySurvival => DependsOn::Backend,
-            MarkKind::Ipv6Host => DependsOn::Build,
+            MarkKind::Ipv6Host | MarkKind::EntityOrder => DependsOn::Build,
         }
     }
 
@@ -249,6 +249,10 @@ pub enum MarkKind {
     /// A link's bracketed IPv6 host, which the pinned server built with glibc
     /// or musl refuses, and a server built on macOS or Windows may parse.
     Ipv6Host,
+    /// Entities that tie in the pinned server's sort yet differ, such as two
+    /// links over one text, of which the verdict keeps the first the request
+    /// lists, where the server's build decides which one stays.
+    EntityOrder,
 }
 
 impl MarkKind {
@@ -259,6 +263,7 @@ impl MarkKind {
             Self::FieldLength => "field_length",
             Self::EntitySurvival => "entity_survival",
             Self::Ipv6Host => "ipv6_host",
+            Self::EntityOrder => "entity_order",
         }
     }
 }

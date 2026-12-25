@@ -256,6 +256,32 @@ const OTHER_DATE_TIME_FORMATS: [&[u8]; 7] = [
     b",\"date_time_format\":\"r \"",
 ];
 
+const TIED_URLS: [&[u8]; 3] = [
+    b",\"url\":\"https://a.example/\"",
+    b",\"url\":\"https://b.example/\"",
+    b",\"url\":\"https://c.example/\"",
+];
+
+const TIED_USERS: [&[u8]; 2] = [b",\"user\":{\"id\":7}", b",\"user\":{\"id\":8}"];
+
+const TIED_LANGUAGES: [&[u8]; 3] = [
+    b",\"language\":\"rust\"",
+    b",\"language\":\"c++\"",
+    b",\"language\":\"go\"",
+];
+
+const TIED_CUSTOM_EMOJI_IDS: [&[u8]; 3] = [
+    b",\"custom_emoji_id\":\"1\"",
+    b",\"custom_emoji_id\":\"2\"",
+    b",\"custom_emoji_id\":\"3\"",
+];
+
+const TIED_UNIX_TIMES: [&[u8]; 3] = [
+    b",\"unix_time\":1",
+    b",\"unix_time\":2",
+    b",\"unix_time\":3",
+];
+
 // The kinds the server drops when a bot sends them
 // (telegram-bot-api/Client.cpp, Client::get_text_entity_type()).
 const FOUND_KINDS: [&[u8]; 9] = [
@@ -377,8 +403,6 @@ impl Member {
     }
 }
 
-// The form each kind with fields of its own takes in one request, so entities
-// the sort leaves tied are alike, whatever order a build's sort gives them.
 struct Forms {
     link: (&'static [u8], Vec<u8>),
     quote: &'static [u8],
@@ -499,13 +523,33 @@ fn draw_members(random: &mut Random, field: &[u8]) -> Vec<Member> {
                 })
                 .collect()
         }
-        _ => {
-            let count = if random.below(3) == 0 {
-                4 + random.below(9)
+        // Runs of entities the sort ties, on each side of the 16 entities the
+        // reference's sort keeps in their order.
+        4..6 => {
+            let size = if random.below(2) == 0 {
+                2 + random.below(15)
             } else {
-                1 + random.below(3)
+                17 + random.below(24)
             };
-            (0..count)
+            let mut members = Vec::new();
+            let mut offset = 0;
+            while members.len() < size {
+                let family = random.below(5);
+                for _ in 0..1 + random.below(4) {
+                    members.push(tied_entity(random, family, offset, 1));
+                }
+                offset += 1;
+            }
+            members.truncate(size);
+            members
+        }
+        _ => {
+            let count = match random.below(6) {
+                0 | 1 => 4 + random.below(9),
+                2 => 17 + random.below(24),
+                _ => 1 + random.below(3),
+            };
+            let mut members: Vec<Member> = (0..count)
                 .map(|_| {
                     let kind = if random.below(8) == 0 {
                         Kind::Plain(random.pick(&FOUND_KINDS))
@@ -515,7 +559,24 @@ fn draw_members(random: &mut Random, field: &[u8]) -> Vec<Member> {
                     let (offset, length) = draw_range(random, units);
                     forms.entity(random, kind, offset, length)
                 })
-                .collect()
+                .collect();
+            for _ in 0..random.below(4) {
+                let index = random.below(members.len());
+                if let Member::Entity {
+                    kind,
+                    offset,
+                    length,
+                    ..
+                } = members[index]
+                {
+                    let twin = match tie_family(kind) {
+                        Some(family) => tied_entity(random, family, offset, length),
+                        None => members[index].clone(),
+                    };
+                    members.push(twin);
+                }
+            }
+            members
         }
     };
     shuffle(random, &mut members);
@@ -530,6 +591,41 @@ fn draw_members(random: &mut Random, field: &[u8]) -> Vec<Member> {
         );
     }
     members
+}
+
+fn tied_entity(random: &mut Random, family: usize, offset: i64, length: i64) -> Member {
+    let (kind, fields) = match family {
+        0 if random.below(4) == 0 => (b"text_mention".as_slice(), random.pick(&TIED_USERS)),
+        0 => (b"text_link".as_slice(), random.pick(&TIED_URLS)),
+        1 => (
+            random.pick(&[b"blockquote".as_slice(), b"expandable_blockquote"]),
+            b"".as_slice(),
+        ),
+        2 => (b"pre".as_slice(), random.pick(&TIED_LANGUAGES)),
+        3 => (
+            b"custom_emoji".as_slice(),
+            random.pick(&TIED_CUSTOM_EMOJI_IDS),
+        ),
+        _ => (b"date_time".as_slice(), random.pick(&TIED_UNIX_TIMES)),
+    };
+    Member::Entity {
+        kind,
+        offset,
+        length,
+        quoted: false,
+        fields: fields.to_vec(),
+    }
+}
+
+fn tie_family(kind: &[u8]) -> Option<usize> {
+    match kind {
+        b"text_link" | b"text_mention" => Some(0),
+        b"blockquote" | b"expandable_blockquote" => Some(1),
+        b"pre" => Some(2),
+        b"custom_emoji" => Some(3),
+        b"date_time" => Some(4),
+        _ => None,
+    }
 }
 
 fn draw_range(random: &mut Random, units: i64) -> (i64, i64) {
@@ -797,41 +893,52 @@ mod tests {
     }
 
     #[test]
-    fn entities_the_sort_ranks_alike_differ_in_their_range_alone() {
-        // The sort ranks each of these pairs alike
-        // (td/telegram/MessageEntity.cpp, MessageEntity::get_type_priority()).
-        let rank = |kind: &'static [u8]| match kind {
-            b"text_mention" => b"text_link".as_slice(),
-            b"expandable_blockquote" => b"blockquote",
-            kind => kind,
+    fn the_entities_of_a_seed_tie_yet_differ_in_arrays_of_up_to_16_and_past_it() {
+        let family = |kind: &[u8], fields: &[u8]| match kind {
+            b"text_link" if TIED_URLS.contains(&fields) => Some(0),
+            b"text_mention" if TIED_USERS.contains(&fields) => Some(0),
+            b"blockquote" | b"expandable_blockquote" => Some(1),
+            b"pre" if TIED_LANGUAGES.contains(&fields) => Some(2),
+            b"custom_emoji" if TIED_CUSTOM_EMOJI_IDS.contains(&fields) => Some(3),
+            b"date_time" if TIED_UNIX_TIMES.contains(&fields) => Some(4),
+            _ => None,
         };
+        let mut found = [false; 2];
 
         for entities in drawn() {
             let Entities::Array { members, .. } = entities else {
                 continue;
             };
-            let mut forms: Vec<(&[u8], &[u8], Vec<u8>)> = Vec::new();
-            for member in members {
-                let (kind, fields) = match member {
-                    Member::Entity { kind, fields, .. } => (kind, fields),
-                    Member::Flawed(member) if LENIENT.contains(&member) => {
-                        (b"bold".as_slice(), Vec::new())
-                    }
-                    Member::Flawed(_) => continue,
-                };
-                match forms.iter().find(|(ranked, _, _)| *ranked == rank(kind)) {
-                    Some((_, first_kind, first_fields)) => assert!(
-                        *first_kind == kind && *first_fields == fields,
-                        "{} beside {}",
-                        [kind, &fields].concat().escape_ascii(),
-                        [first_kind, first_fields.as_slice()]
-                            .concat()
-                            .escape_ascii()
-                    ),
-                    None => forms.push((rank(kind), kind, fields)),
-                }
+            let tied: Vec<_> = members
+                .iter()
+                .filter_map(|member| match member {
+                    Member::Entity {
+                        kind,
+                        offset,
+                        length,
+                        fields,
+                        ..
+                    } => Some((
+                        family(kind, fields)?,
+                        *offset,
+                        *length,
+                        *kind,
+                        fields.as_slice(),
+                    )),
+                    Member::Flawed(_) => None,
+                })
+                .collect();
+            let tie_yet_differ = tied.iter().enumerate().any(|(index, a)| {
+                tied[index + 1..]
+                    .iter()
+                    .any(|b| (a.0, a.1, a.2) == (b.0, b.1, b.2) && (a.3, a.4) != (b.3, b.4))
+            });
+            if tie_yet_differ {
+                found[usize::from(members.len() > 16)] = true;
             }
         }
+
+        assert_eq!(found, [true, true]);
     }
 
     #[test]

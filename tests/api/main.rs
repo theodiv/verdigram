@@ -255,6 +255,61 @@ fn a_link_to_an_ipv6_host_another_c_library_parses_marks_its_refusal_as_the_buil
 }
 
 #[test]
+fn entities_that_tie_in_the_sort_yet_differ_mark_an_acceptance_as_the_build_decides_it() {
+    let entity_order = vec![(MarkKind::EntityOrder, DependsOn::Build, MarkScope::Field)];
+    let bold = r#"{"type":"bold","offset":6,"length":4}"#;
+    let link = |url: &str| format!(r#"{{"type":"text_link","offset":0,"length":5,"url":"{url}"}}"#);
+    let (a, b) = (link("https://a.example/"), link("https://b.example/"));
+    let mention = r#"{"type":"text_mention","offset":0,"length":5,"user":{"id":7}}"#;
+    let quote = |kind: &str| format!(r#"{{"type":"{kind}","offset":0,"length":5}}"#);
+    let quotes = [quote("blockquote"), quote("expandable_blockquote")].join(",");
+    for (case, text, entities, expected) in [
+        (
+            "two links over one text",
+            "click here",
+            format!("[{bold},{a},{b}]"),
+            entity_order.clone(),
+        ),
+        (
+            "a link and a mention over one text",
+            "click here",
+            format!("[{bold},{a},{mention}]"),
+            entity_order.clone(),
+        ),
+        (
+            "two kinds of quote over one text",
+            "click here",
+            format!("[{bold},{quotes}]"),
+            entity_order,
+        ),
+        (
+            "two equal links over one text",
+            "click here",
+            format!("[{bold},{a},{a}]"),
+            vec![],
+        ),
+        // Upstream sorts no entities that come sorted.
+        (
+            "two links over one text, listed sorted",
+            "click here",
+            format!("[{a},{b},{bold}]"),
+            vec![],
+        ),
+        (
+            "a refusal",
+            "          ",
+            format!("[{bold},{a},{b}]"),
+            vec![],
+        ),
+    ] {
+        let verdict = check(
+            &Request::new(Method::SendMessage, text.as_bytes()).entities(entities.as_bytes()),
+        );
+        assert_eq!(marks(&verdict), expected, "{case}");
+    }
+}
+
+#[test]
 fn a_marks_kind_and_party_take_the_names_the_verdict_line_writes() {
     for (case, name, expected) in [
         (
@@ -268,6 +323,11 @@ fn a_marks_kind_and_party_take_the_names_the_verdict_line_writes() {
             "entity_survival",
         ),
         ("ipv6_host", MarkKind::Ipv6Host.as_str(), "ipv6_host"),
+        (
+            "entity_order",
+            MarkKind::EntityOrder.as_str(),
+            "entity_order",
+        ),
         ("backend", DependsOn::Backend.as_str(), "backend"),
         ("build", DependsOn::Build.as_str(), "build"),
     ] {

@@ -10,7 +10,7 @@ use std::env;
 use std::panic;
 use std::slice;
 
-use verdigram::{Method, Request, check};
+use verdigram::{MarkKind, Method, Request, Verdict, check};
 
 use crate::support::answers::{Answer, LineError};
 use crate::support::entities::Entities;
@@ -27,10 +27,17 @@ const SHOWN_BYTES: usize = 500;
 
 const SHOWN_CHARACTERS: usize = 200;
 
+const IN_ORDER_MAX: usize = 16;
+
 #[derive(Clone)]
 struct Drawn {
     field: Vec<u8>,
     entities: Entities,
+}
+
+struct Ours {
+    answer: Answer,
+    entity_order: bool,
 }
 
 fn seeds() -> Vec<u64> {
@@ -62,7 +69,7 @@ fn compare(name: &str, fields: Vec<Vec<u8>>, entities: Vec<Entities>, seed: u64)
     let Some(index) = drawn
         .iter()
         .zip(&answers)
-        .position(|(drawn, theirs)| !agrees(&our_answer(method, drawn), theirs))
+        .position(|(drawn, theirs)| !agrees(&our_answer(method, drawn), theirs, drawn))
     else {
         return;
     };
@@ -70,7 +77,8 @@ fn compare(name: &str, fields: Vec<Vec<u8>>, entities: Vec<Entities>, seed: u64)
     let number = index + 1;
     let smallest = shrink(&reference, name, method, drawn[index].clone())
         .unwrap_or_else(|err| panic!("seed {seed}, request {number}: {}", report(&err)));
-    let ours = our_answer(method, &smallest).map_or_else(|panic| panic, |ours| ours.excerpt());
+    let ours =
+        our_answer(method, &smallest).map_or_else(|panic| panic, |ours| ours.answer.excerpt());
     let theirs = match answer(&reference, name, slice::from_ref(&smallest)) {
         Ok(mut answers) => match answers.pop() {
             Some(Ok(theirs)) => theirs.excerpt(),
@@ -110,13 +118,21 @@ fn answer(
         .collect())
 }
 
-fn our_answer(method: Method, drawn: &Drawn) -> Result<Answer, String> {
+fn our_answer(method: Method, drawn: &Drawn) -> Result<Ours, String> {
     let entities = drawn.entities.bytes();
     // A panic shrinks and fails as a difference does.
     panic::catch_unwind(|| {
-        Answer::of_verdict(&check(
-            &Request::new(method, &drawn.field).entities(&entities),
-        ))
+        let verdict = check(&Request::new(method, &drawn.field).entities(&entities));
+        let marks = match &verdict {
+            Verdict::Accepted(accepted) => accepted.marks(),
+            Verdict::Refused(refused) => refused.marks(),
+        };
+        Ours {
+            answer: Answer::of_verdict(&verdict),
+            entity_order: marks
+                .iter()
+                .any(|mark| mark.kind() == MarkKind::EntityOrder),
+        }
     })
     .map_err(|payload| {
         let message = payload
@@ -129,8 +145,25 @@ fn our_answer(method: Method, drawn: &Drawn) -> Result<Answer, String> {
     })
 }
 
-fn agrees(ours: &Result<Answer, String>, theirs: &Result<Answer, LineError>) -> bool {
-    matches!((ours, theirs), (Ok(ours), Ok(theirs)) if ours == theirs)
+fn agrees(ours: &Result<Ours, String>, theirs: &Result<Answer, LineError>, drawn: &Drawn) -> bool {
+    match (ours, theirs) {
+        (Ok(ours), Ok(theirs)) if ours.answer == *theirs => true,
+        // The reference's sort may keep another of the entities that tie.
+        (Ok(ours), Ok(theirs)) => {
+            ours.entity_order
+                && entity_count(&drawn.entities) > IN_ORDER_MAX
+                && matches!(ours.answer, Answer::Accepted { .. })
+                && matches!(theirs, Answer::Accepted { .. })
+        }
+        _ => false,
+    }
+}
+
+fn entity_count(entities: &Entities) -> usize {
+    match entities {
+        Entities::Array { members, .. } => members.len(),
+        Entities::Value(_) => 0,
+    }
 }
 
 fn shrink(
@@ -177,7 +210,7 @@ fn smallest<T: Clone>(
         let smaller = requests
             .iter()
             .zip(&answers)
-            .position(|(request, theirs)| !agrees(&our_answer(method, request), theirs));
+            .position(|(request, theirs)| !agrees(&our_answer(method, request), theirs, request));
         match smaller {
             Some(index) => {
                 items = candidates.swap_remove(index);
