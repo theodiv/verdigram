@@ -5,7 +5,9 @@ fn init_ipv6_port_takes_an_address_with_or_without_brackets() {
     let cases: &[(&str, &[u8])] = &[("brackets", b"[::1]"), ("no brackets", b"::1")];
     for (case, ipv6) in cases {
         let mut ip_address = IpAddress::new();
-        ip_address.init_ipv6_port(ipv6, 65535).expect(case);
+        ip_address
+            .init_ipv6_port(ipv6, 65535, &mut Recorder::default())
+            .expect(case);
         assert!(ip_address.is_valid, "{case}");
         assert_eq!(
             ip_address.ipv6_addr,
@@ -41,7 +43,9 @@ fn init_ipv6_port_refuses_a_port_or_an_address_it_cannot_take() {
     for (case, ipv6, port, message) in cases {
         let mut ip_address = IpAddress::new();
         ip_address.is_valid = true;
-        let status = ip_address.init_ipv6_port(ipv6, *port).expect_err(case);
+        let status = ip_address
+            .init_ipv6_port(ipv6, *port, &mut Recorder::default())
+            .expect_err(case);
         assert_eq!((status.code(), status.message()), (0, *message), "{case}");
         assert!(!ip_address.is_valid, "{case}");
     }

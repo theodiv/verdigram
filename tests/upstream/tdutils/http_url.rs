@@ -5,6 +5,7 @@
 // (arseny30@gmail.com) 2014-2026. Distributed under the Boost Software License,
 // Version 1.0; see LICENSE-BOOST.
 
+use crate::runtime::Recorder;
 use crate::tdutils::http_url::{Protocol, parse_url};
 use crate::tdutils::strings::{is_alnum, to_lower};
 
@@ -21,7 +22,7 @@ fn test_parse_url(
     for query in [b"".as_slice(), b"/.com", b"#", b"?t=1"] {
         let url = [url, query].concat();
         let context = url.escape_ascii().to_string();
-        let http_url = parse_url(&url, Protocol::Http).expect(&context);
+        let http_url = parse_url(&url, Protocol::Http, &mut Recorder::default()).expect(&context);
         assert_eq!(userinfo, http_url.userinfo, "{context}");
         assert_eq!(host, http_url.host, "{context}");
         assert_eq!(is_ipv6, http_url.is_ipv6, "{context}");
@@ -36,7 +37,7 @@ fn test_parse_url_fails(url: &[u8], error_message: &str) {
     for query in [b"".as_slice(), b"/.com", b"#", b"?t=1"] {
         let url = [url, query].concat();
         let context = url.escape_ascii().to_string();
-        let error = parse_url(&url, Protocol::Http).expect_err(&context);
+        let error = parse_url(&url, Protocol::Http, &mut Recorder::default()).expect_err(&context);
         assert_eq!(error_message.as_bytes(), error.message(), "{context}");
     }
 }

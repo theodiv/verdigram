@@ -24,12 +24,86 @@ pub(crate) fn sort<T>(v: &mut [T], less: impl Fn(&T, &T) -> bool) {
     });
 }
 
-/// Parses `src` up to its first 0 as an IPv6 address, as `inet_pton` does,
-/// with Rust's parser standing in for the C library's.
-pub(crate) fn inet_pton_ipv6(src: &[u8]) -> Option<Ipv6Addr> {
+#[derive(Default)]
+pub(crate) struct Recorder {
+    events: Vec<Event>,
+}
+
+impl Recorder {
+    pub(crate) fn raise(&mut self, event: Event) {
+        self.events.push(event);
+    }
+
+    pub(crate) fn events(&self) -> &[Event] {
+        &self.events
+    }
+}
+
+/// A point where another build of the pinned server may answer otherwise than
+/// a stand-in.
+#[derive(PartialEq)]
+pub(crate) enum Event {
+    Ipv6Host,
+}
+
+/// Parses `src` up to its first 0 as an IPv6 address, as glibc's and musl's
+/// `inet_pton` do, and raises [`Event::Ipv6Host`] where it refuses an address
+/// that macOS's or Windows's `inet_pton` parses.
+pub(crate) fn inet_pton_ipv6(src: &[u8], recorder: &mut Recorder) -> Option<Ipv6Addr> {
     let end = src.iter().position(|&c| c == 0).unwrap_or(src.len());
-    let src = std::str::from_utf8(src.get(..end)?).ok()?;
-    src.parse().ok()
+    let src = src.get(..end)?;
+    let addr = parse_ipv6(src);
+    if addr.is_none() && parse_ipv6(&lenient_form(src)).is_some() {
+        recorder.raise(Event::Ipv6Host);
+    }
+    addr
+}
+
+fn parse_ipv6(src: &[u8]) -> Option<Ipv6Addr> {
+    std::str::from_utf8(src).ok()?.parse().ok()
+}
+
+/// Returns `src` without a zone after its one `%`, and with each hex group of
+/// more than four digits and each IPv4 octet without its leading zeros.
+fn lenient_form(src: &[u8]) -> Vec<u8> {
+    let mut parts = src.split(|&c| c == b'%');
+    let address = match (parts.next(), parts.next(), parts.next()) {
+        (Some(address), Some(_), None) => address,
+        _ => src,
+    };
+    let groups: Vec<Vec<u8>> = address
+        .split(|&c| c == b':')
+        .map(|group| {
+            if group.contains(&b'.') {
+                let octets: Vec<&[u8]> = group
+                    .split(|&c| c == b'.')
+                    .map(|octet| {
+                        if octet.iter().all(u8::is_ascii_digit) {
+                            without_leading_zeros(octet)
+                        } else {
+                            octet
+                        }
+                    })
+                    .collect();
+                octets.join(&b'.')
+            } else if group.len() > 4 && group.iter().all(u8::is_ascii_hexdigit) {
+                without_leading_zeros(group).to_vec()
+            } else {
+                group.to_vec()
+            }
+        })
+        .collect();
+    groups.join(&b':')
+}
+
+fn without_leading_zeros(mut digits: &[u8]) -> &[u8] {
+    while let [b'0', rest @ ..] = digits {
+        if rest.is_empty() {
+            break;
+        }
+        digits = rest;
+    }
+    digits
 }
 
 /// A signed integer type, with the unsigned type of its width, which
@@ -135,7 +209,11 @@ mod tests {
             ("a byte past ASCII", b"::1\xff", None),
         ];
         for (case, src, expected) in cases {
-            assert_eq!(inet_pton_ipv6(src), *expected, "{case}");
+            assert_eq!(
+                inet_pton_ipv6(src, &mut Recorder::default()),
+                *expected,
+                "{case}"
+            );
         }
     }
 }

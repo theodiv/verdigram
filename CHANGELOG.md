@@ -17,6 +17,8 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and write the entities read back.
 - Add the `EntitySurvival` mark for a text mention or a custom emoji that
   Telegram's servers may drop.
+- Add the `Ipv6Host` mark for a refused link whose IPv6 host another C library
+  may parse.
 - Add `Mark::scope` and `MarkScope`, the part of a verdict that a mark concerns.
 
 ### Changed

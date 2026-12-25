@@ -223,6 +223,7 @@ impl Mark {
     pub fn depends_on(&self) -> DependsOn {
         match self.kind {
             MarkKind::FieldLength | MarkKind::EntitySurvival => DependsOn::Backend,
+            MarkKind::Ipv6Host => DependsOn::Build,
         }
     }
 
@@ -245,6 +246,9 @@ pub enum MarkKind {
     /// A verdict leaves each text mention out, since a check knows no user,
     /// where a bot whose server knows the user reads it back.
     EntitySurvival,
+    /// A link's bracketed IPv6 host, which the pinned server built with glibc
+    /// or musl refuses, and a server built on macOS or Windows may parse.
+    Ipv6Host,
 }
 
 impl MarkKind {
@@ -254,6 +258,7 @@ impl MarkKind {
         match self {
             Self::FieldLength => "field_length",
             Self::EntitySurvival => "entity_survival",
+            Self::Ipv6Host => "ipv6_host",
         }
     }
 }

@@ -21,7 +21,8 @@ fn check_link_keeps_to_the_scheme_its_flags_allow() {
         ),
     ];
     for (case, link, http_only, https_only, expected) in cases {
-        let result = check_link(link, *http_only, *https_only).expect(case);
+        let result =
+            check_link(link, *http_only, *https_only, &mut Recorder::default()).expect(case);
         assert_eq!(result, *expected, "{case}");
     }
 }
@@ -75,7 +76,8 @@ fn check_link_refuses_with_the_link_where_it_is_utf8() {
         ),
     ];
     for (case, link, http_only, https_only, message) in cases {
-        let status = check_link(link, *http_only, *https_only).expect_err(case);
+        let status =
+            check_link(link, *http_only, *https_only, &mut Recorder::default()).expect_err(case);
         assert_eq!((status.code(), status.message()), (400, *message), "{case}");
     }
 }

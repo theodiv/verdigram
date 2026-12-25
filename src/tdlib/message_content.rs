@@ -5,6 +5,7 @@
 // (arseny30@gmail.com) 2014-2026. Distributed under the Boost Software License,
 // Version 1.0; see LICENSE-BOOST.
 
+use crate::runtime::Recorder;
 use crate::tdlib::dialog_id::DialogId;
 use crate::tdlib::input_message_text::process_input_message_text;
 use crate::tdlib::message_entity::{FormattedText, get_formatted_text, get_formatted_text_object};
@@ -48,11 +49,12 @@ fn create_input_message_content(
     dialog_id: DialogId,
     input_message_content: td_api::InputMessageContent,
     td: &Td,
+    recorder: &mut Recorder,
 ) -> Result<InputMessageContent> {
     let content = match input_message_content {
         td_api::InputMessageContent::InputMessageText { .. } => {
             let input_message_text =
-                process_input_message_text(td, dialog_id, input_message_content, false)?;
+                process_input_message_text(td, dialog_id, input_message_content, false, recorder)?;
 
             // No text reaches a length past i64::MAX, where upstream's cast
             // wraps.
@@ -81,6 +83,7 @@ pub(crate) fn get_input_message_content(
     dialog_id: DialogId,
     input_message_content: Option<td_api::InputMessageContent>,
     td: &Td,
+    recorder: &mut Recorder,
 ) -> Result<InputMessageContent> {
     let Some(mut input_message_content) = input_message_content else {
         return Err(Status::error(
@@ -98,6 +101,7 @@ pub(crate) fn get_input_message_content(
         true,
         false,
         None,
+        recorder,
     )?;
     // No caption reaches a length past i64::MAX, where upstream's cast wraps.
     if i64::try_from(utf8_length(&caption.text)).unwrap_or(i64::MAX)
@@ -106,7 +110,7 @@ pub(crate) fn get_input_message_content(
     {
         return Err(Status::error(400, "Message caption is too long"));
     }
-    create_input_message_content(dialog_id, input_message_content, td)
+    create_input_message_content(dialog_id, input_message_content, td, recorder)
 }
 
 // Ported from td/telegram/MessageContent.cpp, get_message_content_object(), a

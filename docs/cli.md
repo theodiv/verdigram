@@ -66,8 +66,9 @@ escaped as the server escapes the strings it writes, a character past ASCII as a
   its first three keys the error object the Bot API returns.
 
 Each mark, `{"kind":…,"depends_on":…,"entities":null}`, names what it concerns,
-`field_length` or `entity_survival`, and the party that decides it, `backend` or
-`build`; its `entities` is `null`, since each mark concerns the whole field.
+`field_length`, `entity_survival`, or `ipv6_host`, and the party that decides
+it, `backend` or `build`; its `entities` is `null`, since each mark concerns the
+whole field.
 
 `--pin` writes one JSON line of `bot_api_version`, `bot_api_commit`,
 `tdlib_version`, and `tdlib_commit`, the releases and the commits of the pinned
