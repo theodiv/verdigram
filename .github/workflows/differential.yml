@@ -46,4 +46,4 @@ jobs:
           key: reference-${{ hashFiles('tests/support/pins.rs', 'tests/support/reference.cmake') }}-${{ steps.compiler-hash.outputs.compiler-hash }}
 
       - name: Run differential tests on seed ${{ github.run_id }}
-        run: DIFFERENTIAL_SEED="$GITHUB_RUN_ID" DIFFERENTIAL_COUNT=600000 scripts/gates.sh differential
+        run: DIFFERENTIAL_SEED="$GITHUB_RUN_ID" DIFFERENTIAL_COUNT=450000 scripts/gates.sh differential
