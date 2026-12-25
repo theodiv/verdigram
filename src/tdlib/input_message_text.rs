@@ -6,6 +6,7 @@
 // (arseny30@gmail.com) 2014-2026. Distributed under the Boost Software License,
 // Version 1.0; see LICENSE-BOOST.
 
+use crate::runtime::Recorder;
 use crate::tdlib::dialog_id::DialogId;
 use crate::tdlib::message_entity::{FormattedText, get_formatted_text};
 use crate::tdlib::td::Td;
@@ -25,11 +26,12 @@ pub(crate) fn process_input_message_text(
     dialog_id: DialogId,
     input_message_content: td_api::InputMessageContent,
     for_draft: bool,
+    recorder: &mut Recorder,
 ) -> Result<InputMessageText> {
     let td_api::InputMessageContent::InputMessageText { text } = input_message_content;
     // Upstream reads the link preview options here, which the port's
     // inputMessageText does not carry, so only a draft's text may be empty.
-    let text = get_formatted_text(td, dialog_id, text, for_draft, for_draft, None)?;
+    let text = get_formatted_text(td, dialog_id, text, for_draft, for_draft, None, recorder)?;
     // Upstream finds the URL to preview in a secret chat's text here, and a bot
     // has no secret chats.
     Ok(InputMessageText { text })

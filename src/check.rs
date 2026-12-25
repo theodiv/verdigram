@@ -2,6 +2,7 @@ use std::str::FromStr;
 
 use crate::error::Error;
 use crate::pins::{BOT_API_COMMIT, BOT_API_VERSION, TDLIB_COMMIT, TDLIB_VERSION};
+use crate::runtime::{Event, Recorder};
 use crate::server::client::{
     JsonEntity, JsonMessage, fail_query_with_error, process_send_message_query,
 };
@@ -168,7 +169,7 @@ fn send_message(field: &[u8], entities: &[u8]) -> Verdict {
     // (telegram-bot-api/Client.cpp, Client::on_cmd()).
     let input_message_content = match process_send_message_query(&query) {
         Ok(input_message_content) => input_message_content,
-        Err(status) => return refused(&status),
+        Err(status) => return refused(&status, Vec::new()),
     };
 
     // The server sends the content to TDLib, whose error the request's
@@ -176,10 +177,16 @@ fn send_message(field: &[u8], entities: &[u8]) -> Verdict {
     // Client::TdOnSendMessageCallback::on_result(); td/telegram/Td.cpp,
     // Td::send_error()).
     let td = td();
+    let mut recorder = Recorder::default();
     let dialog_id = DialogId::from(UserId::new(CHAT_USER_ID));
-    let content = match process_input_message_content(&td, dialog_id, Some(input_message_content)) {
+    let content = match process_input_message_content(
+        &td,
+        dialog_id,
+        Some(input_message_content),
+        &mut recorder,
+    ) {
         Ok(content) => content,
-        Err(status) => return refused(&status),
+        Err(status) => return refused(&status, build_marks(&recorder)),
     };
 
     // The send query encodes the text's entities as Telegram's servers take
@@ -193,7 +200,8 @@ fn send_message(field: &[u8], entities: &[u8]) -> Verdict {
     // TDLib reads the sent message back, and the server writes it as the bot
     // gets it (telegram-bot-api/Client.cpp, Client::on_message_send_succeeded()).
     let mut m = Message::new(content.content);
-    on_update_sent_text_message(&td, &mut m, entities);
+    on_update_sent_text_message(&td, &mut m, entities, &mut recorder);
+    marks.extend(build_marks(&recorder));
     let message = get_message_object(&td, &m);
     let (text, json_entities) = JsonMessage { message: &message }.store();
     // TDLib refuses a text that is not UTF-8, so nothing is replaced.
@@ -265,6 +273,14 @@ fn entity_marks(sent: &[MessageEntity]) -> Vec<Mark> {
     }
 }
 
+fn build_marks(recorder: &Recorder) -> Vec<Mark> {
+    if recorder.events().contains(&Event::Ipv6Host) {
+        vec![Mark::new(MarkKind::Ipv6Host, MarkScope::Field)]
+    } else {
+        Vec::new()
+    }
+}
+
 fn survival_is_decided_by_telegram(entity: &MessageEntity) -> bool {
     matches!(
         entity,
@@ -298,13 +314,13 @@ fn echo(td: &Td, entities: Vec<MessageEntity>) -> Vec<MessageEntity> {
 }
 
 /// Returns the refusal the server answers a failure with.
-fn refused(status: &Status) -> Verdict {
+fn refused(status: &Status, marks: Vec<Mark>) -> Verdict {
     let error = fail_query_with_error(status.code(), status.message(), &[]);
     // Each description the pinned code gives is UTF-8, so nothing is replaced.
     Verdict::Refused(Refused::new(
         error.error_code,
         String::from_utf8_lossy(&error.description).into_owned(),
-        Vec::new(),
+        marks,
     ))
 }
 

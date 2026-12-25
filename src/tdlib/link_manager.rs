@@ -5,6 +5,7 @@
 // (arseny30@gmail.com) 2014-2026. Distributed under the Boost Software License,
 // Version 1.0; see LICENSE-BOOST.
 
+use crate::runtime::Recorder;
 use crate::tdlib::user_id::UserId;
 use crate::tdutils::http_url::{Protocol, parse_url};
 use crate::tdutils::status::{Result, Status};
@@ -27,8 +28,13 @@ fn tolower_begins_with(str: &[u8], prefix: &[u8]) -> bool {
 }
 
 // Ported from td/telegram/LinkManager.cpp, LinkManager::check_link().
-pub(crate) fn check_link(link: &[u8], http_only: bool, https_only: bool) -> Result<Vec<u8>> {
-    let error = match check_link_impl(link, http_only, https_only) {
+pub(crate) fn check_link(
+    link: &[u8],
+    http_only: bool,
+    https_only: bool,
+    recorder: &mut Recorder,
+) -> Result<Vec<u8>> {
+    let error = match check_link_impl(link, http_only, https_only, recorder) {
         Ok(result) => return Ok(result),
         Err(error) => error,
     };
@@ -52,7 +58,12 @@ pub(crate) fn check_link(link: &[u8], http_only: bool, https_only: bool) -> Resu
 }
 
 // Ported from td/telegram/LinkManager.cpp, LinkManager::check_link_impl().
-fn check_link_impl(link: &[u8], http_only: bool, https_only: bool) -> Result<Vec<u8>> {
+fn check_link_impl(
+    link: &[u8],
+    http_only: bool,
+    https_only: bool,
+    recorder: &mut Recorder,
+) -> Result<Vec<u8>> {
     let mut link = link;
     let mut is_tg = false;
     let mut is_ton = false;
@@ -70,7 +81,7 @@ fn check_link_impl(link: &[u8], http_only: bool, https_only: bool) -> Result<Vec
     if (is_tg || is_ton || is_tonsite) && begins_with(link, b"//") {
         link = link.get(2..).unwrap_or_default();
     }
-    let http_url = parse_url(link, Protocol::Http)?;
+    let http_url = parse_url(link, Protocol::Http, recorder)?;
     if https_only && (http_url.protocol != Protocol::Https || is_tg || is_ton || is_tonsite) {
         return Err(Status::error(0, "Only HTTPS links are allowed"));
     }

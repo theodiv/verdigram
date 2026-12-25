@@ -1,0 +1,1 @@
+{"ok":false,"error_code":400,"description":"Bad Request: entity URL 'tg://[00001::1]' is invalid: Wrong IPv6 address specified in the URL"}

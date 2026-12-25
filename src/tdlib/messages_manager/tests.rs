@@ -50,6 +50,7 @@ fn on_update_sent_text_message_reads_the_text_back_with_the_servers_entities() {
             offset: 0,
             length: 1,
         }],
+        &mut Recorder::default(),
     );
     let text = get_message_content_text(&m.content);
     assert_eq!(
@@ -95,6 +96,7 @@ fn process_input_message_content_keeps_the_fixed_text_and_its_entities() {
         &td(),
         dialog_id(),
         input_message_text(b"  ab  ", vec![Some(bold)]),
+        &mut Recorder::default(),
     )
     .expect("a text");
 
@@ -118,6 +120,7 @@ fn process_input_message_content_takes_a_text_up_to_4096_characters() {
             &td(),
             dialog_id(),
             input_message_text(text.as_bytes(), vec![]),
+            &mut Recorder::default(),
         )
         .expect(case);
     }
@@ -144,8 +147,13 @@ fn process_input_message_content_refuses_with_the_pinned_codes_message() {
         ),
     ];
     for (case, input_message_content, message) in cases {
-        let status = process_input_message_content(&td(), dialog_id(), input_message_content)
-            .expect_err(case);
+        let status = process_input_message_content(
+            &td(),
+            dialog_id(),
+            input_message_content,
+            &mut Recorder::default(),
+        )
+        .expect_err(case);
         assert_eq!((status.code(), status.message()), (400, message), "{case}");
     }
 }

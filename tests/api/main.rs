@@ -191,6 +191,70 @@ fn an_entity_past_the_encodings_cap_takes_the_mark_only_where_tdlib_still_sends_
 }
 
 #[test]
+fn a_link_to_an_ipv6_host_another_c_library_parses_marks_its_refusal_as_the_build_decides_it() {
+    let ipv6_host = vec![(MarkKind::Ipv6Host, DependsOn::Build, MarkScope::Field)];
+    // Marked where macOS's or Windows's `inet_pton` parsed the host, and
+    // glibc's and musl's refused it.
+    for (case, url, refused, expected) in [
+        ("an empty zone", "http://[::1%]/", true, ipv6_host.clone()),
+        ("a named zone", "http://[::1%lo0]/", true, ipv6_host.clone()),
+        (
+            "a hex group padded past four digits",
+            "http://[00001::1]/",
+            true,
+            ipv6_host.clone(),
+        ),
+        (
+            "the largest hex group, padded",
+            "http://[::0ffff]/",
+            true,
+            ipv6_host.clone(),
+        ),
+        (
+            "an IPv4 octet with a leading zero",
+            "http://[::01.2.3.4]/",
+            true,
+            ipv6_host.clone(),
+        ),
+        (
+            "the last IPv4 octet with a leading zero",
+            "http://[::1.2.3.04]/",
+            true,
+            ipv6_host.clone(),
+        ),
+        (
+            "a mapped IPv4 address with a leading zero",
+            "http://[::ffff:01.2.3.4]/",
+            true,
+            ipv6_host.clone(),
+        ),
+        // Where the host parses, the link is refused as a tg link.
+        ("a tg link", "tg://[00001::1]", true, ipv6_host),
+        ("empty brackets", "http://[]/", true, vec![]),
+        ("two double colons", "http://[1::2::3]/", true, vec![]),
+        ("two zones", "http://[::1%%]/", true, vec![]),
+        (
+            "a hex group past 16 bits",
+            "http://[10000::1]/",
+            true,
+            vec![],
+        ),
+        ("three IPv4 octets", "http://[::1.2.3]/", true, vec![]),
+        ("the loopback address", "http://[::1]/", false, vec![]),
+        ("capital hex digits", "http://[FFFF::1]/", false, vec![]),
+    ] {
+        let entities = format!(r#"[{{"type":"text_link","offset":0,"length":5,"url":"{url}"}}]"#);
+        let verdict =
+            check(&Request::new(Method::SendMessage, b"click").entities(entities.as_bytes()));
+        assert_eq!(
+            (matches!(verdict, Verdict::Refused(_)), marks(&verdict)),
+            (refused, expected),
+            "{case}"
+        );
+    }
+}
+
+#[test]
 fn a_marks_kind_and_party_take_the_names_the_verdict_line_writes() {
     for (case, name, expected) in [
         (
@@ -203,6 +267,7 @@ fn a_marks_kind_and_party_take_the_names_the_verdict_line_writes() {
             MarkKind::EntitySurvival.as_str(),
             "entity_survival",
         ),
+        ("ipv6_host", MarkKind::Ipv6Host.as_str(), "ipv6_host"),
         ("backend", DependsOn::Backend.as_str(), "backend"),
         ("build", DependsOn::Build.as_str(), "build"),
     ] {

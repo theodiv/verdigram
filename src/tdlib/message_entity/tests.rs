@@ -698,9 +698,13 @@ fn get_message_entities_converts_each_type_a_bot_sets() {
         ),
     ];
     for (case, r#type, expected) in cases {
-        let entities =
-            get_message_entities(Some(&user_manager()), vec![text_entity(r#type)], false)
-                .expect(case);
+        let entities = get_message_entities(
+            Some(&user_manager()),
+            vec![text_entity(r#type)],
+            false,
+            &mut Recorder::default(),
+        )
+        .expect(case);
         assert_eq!(entities, [expected], "{case}");
     }
 }
@@ -762,11 +766,23 @@ fn get_message_entities_drops_each_type_a_bot_cannot_set_unless_all_are_allowed(
         ]
     };
     for (case, r#type, _) in cases() {
-        let entities = get_message_entities(None, vec![text_entity(r#type)], false).expect(case);
+        let entities = get_message_entities(
+            None,
+            vec![text_entity(r#type)],
+            false,
+            &mut Recorder::default(),
+        )
+        .expect(case);
         assert!(entities.is_empty(), "{case}");
     }
     for (case, r#type, expected) in cases() {
-        let entities = get_message_entities(None, vec![text_entity(r#type)], true).expect(case);
+        let entities = get_message_entities(
+            None,
+            vec![text_entity(r#type)],
+            true,
+            &mut Recorder::default(),
+        )
+        .expect(case);
         assert_eq!(entities, [expected], "{case}");
     }
 }
@@ -782,14 +798,21 @@ fn get_message_entities_skips_a_missing_entity_or_type() {
         }),
         text_entity(TextEntityType::TextEntityTypeBold),
     ];
-    let entities = get_message_entities(None, input_entities, false).expect("entities");
+    let entities = get_message_entities(None, input_entities, false, &mut Recorder::default())
+        .expect("entities");
     assert_eq!(entities, [entity(Type::Bold, 0, 1)]);
 }
 
 #[test]
 fn get_message_entities_checks_no_user_without_a_user_manager() {
     let r#type = TextEntityType::TextEntityTypeMentionName { user_id: 0 };
-    let entities = get_message_entities(None, vec![text_entity(r#type)], false).expect("a mention");
+    let entities = get_message_entities(
+        None,
+        vec![text_entity(r#type)],
+        false,
+        &mut Recorder::default(),
+    )
+    .expect("a mention");
     assert_eq!(
         entities,
         [MessageEntity::with_user_id(0, 1, UserId::new(0))]
@@ -839,7 +862,13 @@ fn get_message_entities_reads_the_flags_of_a_dates_formatting() {
             unix_time: 1,
             formatting_type,
         };
-        let entities = get_message_entities(None, vec![text_entity(r#type)], false).expect(case);
+        let entities = get_message_entities(
+            None,
+            vec![text_entity(r#type)],
+            false,
+            &mut Recorder::default(),
+        )
+        .expect(case);
         let date = FormattedDate::new(1, date_flags);
         let expected = MessageEntity::with_date(Type::FormattedDate, 0, 1, date);
         assert_eq!(entities, [expected], "{case}");
@@ -897,8 +926,13 @@ fn get_message_entities_refuses_with_the_pinned_codes_message() {
         ),
     ];
     for (case, r#type, message) in cases {
-        let status = get_message_entities(Some(&user_manager()), vec![text_entity(r#type)], false)
-            .expect_err(case);
+        let status = get_message_entities(
+            Some(&user_manager()),
+            vec![text_entity(r#type)],
+            false,
+            &mut Recorder::default(),
+        )
+        .expect_err(case);
         assert_eq!((status.code(), status.message()), (400, message), "{case}");
     }
 }
@@ -1097,7 +1131,11 @@ fn get_message_entities_from_server_converts_each_entity_a_bot_can_receive() {
         ),
     ];
     for (case, server_entity, expected) in cases {
-        let entities = get_message_entities_from_server(Some(&user_manager()), vec![server_entity]);
+        let entities = get_message_entities_from_server(
+            Some(&user_manager()),
+            vec![server_entity],
+            &mut Recorder::default(),
+        );
         assert_eq!(entities, [expected], "{case}");
     }
 }
@@ -1174,7 +1212,11 @@ fn get_message_entities_from_server_drops_each_entity_it_cannot_take() {
         ),
     ];
     for (case, server_entity) in cases {
-        let entities = get_message_entities_from_server(Some(&user_manager()), vec![server_entity]);
+        let entities = get_message_entities_from_server(
+            Some(&user_manager()),
+            vec![server_entity],
+            &mut Recorder::default(),
+        );
         assert_eq!(entities, [], "{case}");
     }
 }
@@ -1187,7 +1229,7 @@ fn get_message_entities_from_server_drops_a_mention_by_id_without_a_user_manager
         user_id: 7,
     };
     assert_eq!(
-        get_message_entities_from_server(None, vec![server_entity]),
+        get_message_entities_from_server(None, vec![server_entity], &mut Recorder::default()),
         []
     );
 }
@@ -1203,6 +1245,7 @@ fn get_message_text_fixes_the_text_with_the_servers_entities() {
         }],
         true,
         true,
+        &mut Recorder::default(),
     );
     assert_eq!(
         (text.text.as_slice(), text.entities.as_slice()),
@@ -1226,6 +1269,7 @@ fn get_message_text_cleans_a_text_it_cannot_fix_and_finds_no_entities() {
             }],
             true,
             true,
+            &mut Recorder::default(),
         );
         assert_eq!(
             (text.text.as_slice(), text.entities.as_slice()),
@@ -1250,14 +1294,31 @@ fn get_formatted_text_trims_unless_asked_not_to_and_counts_the_trimmed_start() {
     };
 
     let mut ltrim_count = 0;
-    let trimmed = get_formatted_text(&td, dialog_id, text(), false, false, Some(&mut ltrim_count))
-        .expect("a text");
+    let trimmed = get_formatted_text(
+        &td,
+        dialog_id,
+        text(),
+        false,
+        false,
+        Some(&mut ltrim_count),
+        &mut Recorder::default(),
+    )
+    .expect("a text");
     assert_eq!(
         (trimmed.text.as_slice(), ltrim_count),
         (b"ab".as_slice(), 2)
     );
 
-    let kept = get_formatted_text(&td, dialog_id, text(), false, true, None).expect("a text");
+    let kept = get_formatted_text(
+        &td,
+        dialog_id,
+        text(),
+        false,
+        true,
+        None,
+        &mut Recorder::default(),
+    )
+    .expect("a text");
     assert_eq!(kept.text, b"  ab  ");
 }
 
@@ -1537,6 +1598,7 @@ fn a_text_reads_back_with_each_entity_a_bot_sets_but_a_mention_by_id() {
         get_input_message_entities(&user_manager(), &entities),
         true,
         true,
+        &mut Recorder::default(),
     );
     assert_eq!(
         (read_back.text.as_slice(), read_back.entities),

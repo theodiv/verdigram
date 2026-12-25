@@ -5,6 +5,7 @@
 // (arseny30@gmail.com) 2014-2026. Distributed under the Boost Software License,
 // Version 1.0; see LICENSE-BOOST.
 
+use crate::runtime::Recorder;
 use crate::tdlib::dialog_id::DialogId;
 use crate::tdlib::message_content::{
     InputMessageContent, MessageContent, MessageText, get_input_message_content,
@@ -50,6 +51,7 @@ pub(crate) fn on_update_sent_text_message(
     td: &Td,
     m: &mut Message,
     entities: Vec<telegram_api::MessageEntity>,
+    recorder: &mut Recorder,
 ) {
     let old_message_text = get_message_content_text(&m.content);
     let new_message_text = get_message_text(
@@ -58,6 +60,7 @@ pub(crate) fn on_update_sent_text_message(
         entities,
         true,
         true,
+        recorder,
     );
     // Upstream builds the new content from the text and the message's media,
     // a link preview at most, and keeps the old content where the two compare
@@ -94,10 +97,11 @@ pub(crate) fn process_input_message_content(
     td: &Td,
     dialog_id: DialogId,
     input_message_content: Option<td_api::InputMessageContent>,
+    recorder: &mut Recorder,
 ) -> Result<InputMessageContent> {
     // Upstream reads is_premium here, which only stickers read, and then checks
     // the chat's permissions, which a check takes to allow the text.
-    get_input_message_content(dialog_id, input_message_content, td)
+    get_input_message_content(dialog_id, input_message_content, td, recorder)
 }
 
 // Ported from td/telegram/MessagesManager.cpp,

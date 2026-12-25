@@ -25,14 +25,15 @@ fn get_url_writes_each_part_parse_url_read() {
         ),
     ];
     for (case, url, expected) in cases {
-        let http_url = parse_url(url, Protocol::Http).expect(case);
+        let http_url = parse_url(url, Protocol::Http, &mut Recorder::default()).expect(case);
         assert_eq!(http_url.get_url(), *expected, "{case}");
     }
 }
 
 #[test]
 fn parse_url_takes_the_default_protocol_without_one() {
-    let http_url = parse_url(b"example.com", Protocol::Https).expect("a host");
+    let http_url =
+        parse_url(b"example.com", Protocol::Https, &mut Recorder::default()).expect("a host");
     assert_eq!(http_url.protocol, Protocol::Https);
     assert_eq!(http_url.port, 443);
 }
@@ -52,7 +53,7 @@ fn parse_url_refuses_an_ipv6_host_it_cannot_take() {
         ),
     ];
     for (case, url, message) in cases {
-        let status = parse_url(url, Protocol::Http).expect_err(case);
+        let status = parse_url(url, Protocol::Http, &mut Recorder::default()).expect_err(case);
         assert_eq!((status.code(), status.message()), (0, *message), "{case}");
     }
 }

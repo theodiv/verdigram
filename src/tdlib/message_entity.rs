@@ -7,7 +7,7 @@
 
 use std::mem;
 
-use crate::runtime::{c_str_at, sort};
+use crate::runtime::{Recorder, c_str_at, sort};
 use crate::tdlib::cleaning::{clean_input_string, is_empty_string, replace_offending_characters};
 use crate::tdlib::custom_emoji_id::CustomEmojiId;
 use crate::tdlib::dialog_id::DialogId;
@@ -630,6 +630,7 @@ fn get_message_entities(
     user_manager: Option<&UserManager>,
     input_entities: Vec<Option<td_api::TextEntity>>,
     allow_all: bool,
+    recorder: &mut Recorder,
 ) -> Result<Vec<MessageEntity>> {
     let mut entities = Vec::with_capacity(input_entities.len());
     for input_entity in input_entities {
@@ -761,7 +762,7 @@ fn get_message_entities(
                     }
                     entities.push(MessageEntity::with_user_id(offset, length, user_id));
                 } else {
-                    let url = match check_link(&url, false, false) {
+                    let url = match check_link(&url, false, false, recorder) {
                         Ok(url) => url,
                         Err(error) => {
                             return Err(Status::error(
@@ -860,6 +861,7 @@ fn get_message_entities(
 fn get_message_entities_from_server(
     user_manager: Option<&UserManager>,
     server_entities: Vec<telegram_api::MessageEntity>,
+    recorder: &mut Recorder,
 ) -> Vec<MessageEntity> {
     let mut entities = Vec::with_capacity(server_entities.len());
     for server_entity in server_entities {
@@ -985,7 +987,7 @@ fn get_message_entities_from_server(
                 length,
                 url,
             } => {
-                let r_url = check_link(&url, false, false);
+                let r_url = check_link(&url, false, false, recorder);
                 let Ok(url) = r_url else {
                     continue;
                 };
@@ -1648,8 +1650,9 @@ pub(crate) fn get_message_text(
     server_entities: Vec<telegram_api::MessageEntity>,
     skip_new_entities: bool,
     skip_media_timestamps: bool,
+    recorder: &mut Recorder,
 ) -> FormattedText {
-    let mut entities = get_message_entities_from_server(user_manager, server_entities);
+    let mut entities = get_message_entities_from_server(user_manager, server_entities, recorder);
     let status = fix_formatted_text(
         &mut message_text,
         &mut entities,
@@ -1683,6 +1686,7 @@ pub(crate) fn get_formatted_text(
     allow_empty: bool,
     skip_trim: bool,
     ltrim_count: Option<&mut i32>,
+    recorder: &mut Recorder,
 ) -> Result<FormattedText> {
     let Some(mut text) = text else {
         if allow_empty {
@@ -1692,8 +1696,12 @@ pub(crate) fn get_formatted_text(
         return Err(Status::error(400, "Text must be non-empty"));
     };
 
-    let mut entities =
-        get_message_entities(Some(&td.user_manager), mem::take(&mut text.entities), false)?;
+    let mut entities = get_message_entities(
+        Some(&td.user_manager),
+        mem::take(&mut text.entities),
+        false,
+        recorder,
+    )?;
     let need_skip_bot_commands = need_always_skip_bot_commands(dialog_id);
     let parse_markdown = td
         .option_manager

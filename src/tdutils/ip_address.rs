@@ -8,7 +8,7 @@
 
 use std::net::{Ipv6Addr, SocketAddrV6};
 
-use crate::runtime::inet_pton_ipv6;
+use crate::runtime::{Recorder, inet_pton_ipv6};
 use crate::tdutils::status::{Result, Status};
 
 // Ported from tdutils/td/utils/port/IPAddress.h, IPAddress, with the IPv6
@@ -29,7 +29,12 @@ impl IpAddress {
 
     // Ported from tdutils/td/utils/port/IPAddress.cpp,
     // IPAddress::init_ipv6_port().
-    pub(crate) fn init_ipv6_port(&mut self, ipv6: &[u8], port: i32) -> Result<()> {
+    pub(crate) fn init_ipv6_port(
+        &mut self,
+        ipv6: &[u8],
+        port: i32,
+        recorder: &mut Recorder,
+    ) -> Result<()> {
         self.is_valid = false;
         if !(1..(1 << 16)).contains(&port) {
             return Err(Status::error(
@@ -45,7 +50,7 @@ impl IpAddress {
         // The check above keeps the port within u16.
         self.ipv6_addr
             .set_port(u16::try_from(port).unwrap_or(u16::MAX));
-        let Some(addr) = inet_pton_ipv6(ipv6) else {
+        let Some(addr) = inet_pton_ipv6(ipv6, recorder) else {
             // Upstream reports a socket error where inet_pton() answers -1,
             // which it does for an address family it lacks, never for
             // AF_INET6.

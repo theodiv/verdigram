@@ -5,7 +5,7 @@
 // (arseny30@gmail.com) 2014-2026. Distributed under the Boost Software License,
 // Version 1.0; see LICENSE-BOOST.
 
-use crate::runtime::c_str_at;
+use crate::runtime::{Recorder, c_str_at};
 use crate::tdutils::ip_address::IpAddress;
 use crate::tdutils::parser::ConstParser;
 use crate::tdutils::status::{Result, Status};
@@ -60,7 +60,11 @@ impl HttpUrl {
 }
 
 // Ported from tdutils/td/utils/HttpUrl.cpp, parse_url().
-pub(crate) fn parse_url(url: &[u8], default_protocol: Protocol) -> Result<HttpUrl> {
+pub(crate) fn parse_url(
+    url: &[u8],
+    default_protocol: Protocol,
+    recorder: &mut Recorder,
+) -> Result<HttpUrl> {
     let mut parser = ConstParser::new(url);
     let protocol_str = to_lower_slice(parser.read_till_nofail(b":/?#@[]"));
 
@@ -116,7 +120,7 @@ pub(crate) fn parse_url(url: &[u8], default_protocol: Protocol) -> Result<HttpUr
     let mut is_ipv6 = false;
     if let [b'[', .., b']'] = host {
         let mut ip_address = IpAddress::new();
-        if ip_address.init_ipv6_port(host, 1).is_err() {
+        if ip_address.init_ipv6_port(host, 1, recorder).is_err() {
             return Err(Status::error(0, "Wrong IPv6 address specified in the URL"));
         }
         is_ipv6 = true;

@@ -89,12 +89,7 @@ const LENIENT: [&[u8]; 5] = [
     b"{\"type\":\"bold\",\"offset\":0,\"length\":1,\"extra\":[{\"a\":[]}]}",
 ];
 
-// The bracketed IPv6 hosts a text link takes, each a form that every C
-// library's `inet_pton` parses, or refuses, alike, so no build decides the
-// verdict.
-const IPV6_HOSTS: [&str; 4] = ["[::1]", "[2001:db8::1]", "[]", "[1::2::3]"];
-
-const URLS: [&[u8]; 16] = [
+const URLS: [&[u8]; 18] = [
     b",\"url\":\"https://example.com/\"",
     b",\"url\":\"http://example.com/a/b?c=d&e=f#g\"",
     b",\"url\":\"HTTPS://EXAMPLE.COM\"",
@@ -111,9 +106,11 @@ const URLS: [&[u8]; 16] = [
     b",\"url\":\"http://127.0.0.1/\"",
     b",\"url\":\"http://[::1]/\"",
     b",\"url\":\"https://[2001:db8::1]:443/\"",
+    b",\"url\":\"http://[FFFF::1]/\"",
+    b",\"url\":\"http://[::ffff:1.2.3.4]/\"",
 ];
 
-const OTHER_URLS: [&[u8]; 35] = [
+const OTHER_URLS: [&[u8]; 45] = [
     b",\"url\":\"tg://user?id=0\"",
     b",\"url\":\"tg://user?id=987654321\"", // the bot's own ID
     b",\"url\":\"tg://user?id=1099511627776\"",
@@ -134,6 +131,16 @@ const OTHER_URLS: [&[u8]; 35] = [
     b",\"url\":\"https://example.com:65536/\"",
     b",\"url\":\"http://[]/\"",
     b",\"url\":\"http://[1::2::3]/\"",
+    b",\"url\":\"http://[::1%]/\"",
+    b",\"url\":\"http://[::1%lo0]/\"",
+    b",\"url\":\"http://[::1%\xf0\x9f\x98\x80]/\"",
+    b",\"url\":\"http://[::1%%]/\"",
+    b",\"url\":\"http://[00001::1]/\"",
+    b",\"url\":\"tg://[00001::1]\"",
+    b",\"url\":\"http://[10000::1]/\"",
+    b",\"url\":\"http://[::01.2.3.4]/\"",
+    b",\"url\":\"http://[::1.2.3.04]/\"",
+    b",\"url\":\"http://[::1.2.3]/\"",
     b",\"url\":\"http:///path\"",
     b",\"url\":\"http://./\"",
     b",\"url\":\"https://exa%zzmple.com/\"",
@@ -390,7 +397,11 @@ impl Forms {
         } else if long_strings && random.below(40) == 0 {
             (
                 b"text_link".as_slice(),
-                past_cleaning(random, b"url", b"https://example.com/"),
+                if random.below(2) == 0 {
+                    past_cleaning(random, b"url", b"https://example.com/")
+                } else {
+                    padded_ipv6_group(random)
+                },
             )
         } else {
             (
@@ -550,6 +561,16 @@ fn past_cleaning(random: &mut Random, key: &[u8], prefix: &[u8]) -> Vec<u8> {
         &vec![b'a'; ascii],
         "\u{e9}".repeat(8).as_bytes(),
         b"\"",
+    ]
+    .concat()
+}
+
+fn padded_ipv6_group(random: &mut Random) -> Vec<u8> {
+    let zeros = random.below(CUT_BYTES - 32); // short of cleaning's cut
+    [
+        b",\"url\":\"http://[".as_slice(),
+        &vec![b'0'; zeros],
+        b"1::1]/\"",
     ]
     .concat()
 }
@@ -729,6 +750,13 @@ mod tests {
                 past_cleaning(b"text_link"),
             ),
             ("a language past it", past_cleaning(b"pre")),
+            (
+                "an IPv6 host's hex group padded to thousands of digits",
+                members(&drawn).any(|member| {
+                    matches!(member, Member::Entity { fields, .. }
+                        if fields.starts_with(b",\"url\":\"http://[0") && fields.len() > 1_000)
+                }),
+            ),
         ] {
             assert!(found, "{case}");
         }
@@ -803,20 +831,6 @@ mod tests {
                     None => forms.push((rank(kind), kind, fields)),
                 }
             }
-        }
-    }
-
-    #[test]
-    fn each_bracketed_host_of_a_text_link_is_one_every_c_library_parses_alike() {
-        for url in URLS.iter().chain(&OTHER_URLS) {
-            let url = String::from_utf8_lossy(url);
-            let Some(start) = url.find('[') else {
-                continue;
-            };
-            let end = url[start..]
-                .find(']')
-                .map_or(url.len(), |end| start + end + 1);
-            assert!(IPV6_HOSTS.contains(&&url[start..end]), "{url}");
         }
     }
 
