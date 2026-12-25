@@ -95,20 +95,26 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends gperf
 
-      - name: Hash compiler version
-        id: compiler-hash
+      - name: Hash reference build inputs
+        id: reference-key
         if: runner.os == 'Linux'
-        run: printf 'compiler-hash=%s\n' "$(c++ --version | head -n 1 | sha256sum | cut -c 1-16)" >> "$GITHUB_OUTPUT"
+        run: scripts/reference-key.sh hash
 
       - name: Cache build output
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
 
       - name: Cache reference build
+        id: reference-cache
         if: runner.os == 'Linux'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: target/tmp/reference
-          key: reference-${{ hashFiles('tests/support/pins.rs', 'tests/support/reference.cmake') }}-${{ steps.compiler-hash.outputs.compiler-hash }}
+          key: ${{ steps.reference-key.outputs.key }}
+          restore-keys: ${{ steps.reference-key.outputs.prefix }}
+
+      - name: Mark reference cache restore
+        if: runner.os == 'Linux'
+        run: touch "$RUNNER_TEMP/reference-restored"
 
       - name: Run unit and integration tests
         run: scripts/gates.sh tests
@@ -116,6 +122,10 @@ jobs:
       - name: Run differential tests
         if: runner.os == 'Linux'
         run: scripts/gates.sh differential
+
+      - name: Check reference cache key
+        if: runner.os == 'Linux' && steps.reference-cache.outputs.cache-hit == 'true'
+        run: scripts/reference-key.sh check "$RUNNER_TEMP/reference-restored"
 
   coverage:
     name: Enforce coverage threshold
