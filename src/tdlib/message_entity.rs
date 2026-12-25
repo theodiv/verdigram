@@ -354,12 +354,12 @@ fn text_length(text: &[u8]) -> i32 {
 }
 
 // Ported from td/telegram/MessageEntity.cpp, sort_entities().
-fn sort_entities(entities: &mut [MessageEntity]) {
+fn sort_entities(entities: &mut [MessageEntity], recorder: &mut Recorder) {
     if entities.is_sorted_by(|a, b| !b.less(a)) {
         return;
     }
 
-    sort(entities, MessageEntity::less);
+    sort(entities, MessageEntity::less, recorder);
 }
 
 // Ported from td/telegram/MessageEntity.cpp, get_entity_type_mask().
@@ -1269,7 +1269,11 @@ fn remove_invalid_entities(text: &[u8], entities: &mut Vec<MessageEntity>) -> (u
 // Ported from td/telegram/MessageEntity.cpp, split_entities().
 //
 // The entities are splittable ones alone.
-fn split_entities(entities: &mut Vec<MessageEntity>, other_entities: &[MessageEntity]) {
+fn split_entities(
+    entities: &mut Vec<MessageEntity>,
+    other_entities: &[MessageEntity],
+    recorder: &mut Recorder,
+) {
     // Upstream's lambdas share this state, and each is one of its methods.
     struct Splitter<'a> {
         entities: &'a [MessageEntity],
@@ -1394,7 +1398,7 @@ fn split_entities(entities: &mut Vec<MessageEntity>, other_entities: &[MessageEn
 
     // The entities are sorted by offset alone now, so they sort again where
     // needed.
-    sort_entities(entities);
+    sort_entities(entities, recorder);
 }
 
 // Ported from td/telegram/MessageEntity.cpp, resplit_entities().
@@ -1403,23 +1407,24 @@ fn split_entities(entities: &mut Vec<MessageEntity>, other_entities: &[MessageEn
 fn resplit_entities(
     mut splittable_entities: Vec<MessageEntity>,
     mut entities: Vec<MessageEntity>,
+    recorder: &mut Recorder,
 ) -> Vec<MessageEntity> {
     if !splittable_entities.is_empty() {
-        split_entities(&mut splittable_entities, &entities); // can merge some entities
+        split_entities(&mut splittable_entities, &entities, recorder); // can merge some entities
 
         if entities.is_empty() {
             return splittable_entities;
         }
 
         combine(&mut entities, splittable_entities);
-        sort_entities(&mut entities);
+        sort_entities(&mut entities, recorder);
     }
     entities
 }
 
 // Ported from td/telegram/MessageEntity.cpp, fix_entities().
-fn fix_entities(entities: &mut Vec<MessageEntity>) {
-    sort_entities(entities);
+fn fix_entities(entities: &mut Vec<MessageEntity>, recorder: &mut Recorder) {
+    sort_entities(entities, recorder);
 
     if are_entities_valid(entities) {
         return;
@@ -1445,14 +1450,18 @@ fn fix_entities(entities: &mut Vec<MessageEntity>) {
         remove_entities_intersecting_blockquote(&mut continuous_entities, &blockquote_entities);
 
         combine(&mut continuous_entities, blockquote_entities);
-        sort_entities(&mut continuous_entities);
+        sort_entities(&mut continuous_entities, recorder);
     }
 
-    *entities = resplit_entities(splittable_entities, continuous_entities);
+    *entities = resplit_entities(splittable_entities, continuous_entities, recorder);
 }
 
 // Ported from td/telegram/MessageEntity.cpp, merge_new_entities().
-fn merge_new_entities(entities: &mut Vec<MessageEntity>, mut new_entities: Vec<MessageEntity>) {
+fn merge_new_entities(
+    entities: &mut Vec<MessageEntity>,
+    mut new_entities: Vec<MessageEntity>,
+    recorder: &mut Recorder,
+) {
     if new_entities.is_empty() {
         return;
     }
@@ -1478,10 +1487,10 @@ fn merge_new_entities(entities: &mut Vec<MessageEntity>, mut new_entities: Vec<M
 
     if !blockquote_entities.is_empty() {
         combine(&mut continuous_entities, blockquote_entities);
-        sort_entities(&mut continuous_entities);
+        sort_entities(&mut continuous_entities, recorder);
     }
 
-    *entities = resplit_entities(splittable_entities, continuous_entities);
+    *entities = resplit_entities(splittable_entities, continuous_entities, recorder);
 }
 
 // Ported from td/telegram/MessageEntity.cpp, fix_formatted_text().
@@ -1499,6 +1508,7 @@ pub(crate) fn fix_formatted_text(
     skip_media_timestamps: bool,
     skip_trim: bool,
     mut ltrim_count: Option<&mut i32>,
+    recorder: &mut Recorder,
 ) -> Result<()> {
     let mut result: Vec<u8>;
     if entities.is_empty() {
@@ -1528,7 +1538,7 @@ pub(crate) fn fix_formatted_text(
         }
         remove_empty_entities(entities);
 
-        fix_entities(entities);
+        fix_entities(entities, recorder);
 
         result = clean_input_string_with_entities(text, entities)?;
     }
@@ -1549,7 +1559,7 @@ pub(crate) fn fix_formatted_text(
 
     // The removed characters can leave splittable entities that need
     // concatenating, so the entities are fixed again.
-    fix_entities(entities);
+    fix_entities(entities, recorder);
 
     if let Some(count) = ltrim_count.as_deref_mut() {
         *count = 0;
@@ -1576,7 +1586,7 @@ pub(crate) fn fix_formatted_text(
             }
         }
         if need_sort {
-            sort_entities(entities);
+            sort_entities(entities, recorder);
         }
 
         let mut first_non_whitespaces_pos: usize = 0;
@@ -1635,9 +1645,10 @@ pub(crate) fn fix_formatted_text(
         merge_new_entities(
             entities,
             find_entities(text, skip_bot_commands, skip_media_timestamps),
+            recorder,
         );
     } else if !skip_media_timestamps {
-        merge_new_entities(entities, find_media_timestamp_entities(text));
+        merge_new_entities(entities, find_media_timestamp_entities(text), recorder);
     }
 
     Ok(())
@@ -1663,6 +1674,7 @@ pub(crate) fn get_message_text(
         skip_media_timestamps,
         false,
         None,
+        recorder,
     );
     if status.is_err() {
         if !clean_input_string(&mut message_text) {
@@ -1719,6 +1731,7 @@ pub(crate) fn get_formatted_text(
         true,
         skip_trim,
         ltrim_count,
+        recorder,
     )?;
 
     // The server never sets always_parse_markdown, which would parse the text
@@ -1743,6 +1756,7 @@ fn need_always_skip_bot_commands(dialog_id: DialogId) -> bool {
 pub(crate) fn get_input_message_entities(
     user_manager: &UserManager,
     entities: &[MessageEntity],
+    recorder: &mut Recorder,
 ) -> Vec<telegram_api::MessageEntity> {
     let mut result = Vec::new();
     let mut splittable_entities = Vec::new();
@@ -1844,7 +1858,7 @@ pub(crate) fn get_input_message_entities(
             | Type::Size => {}
         }
     }
-    split_entities(&mut splittable_entities, &[]);
+    split_entities(&mut splittable_entities, &[], recorder);
     for entity in &splittable_entities {
         if user_entity_count >= MAX_USER_ENTITY_COUNT {
             break;

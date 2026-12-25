@@ -424,6 +424,7 @@ fn fix_formatted_text_refuses_malformed_input_with_upstreams_message() {
             true,
             false,
             None,
+            &mut Recorder::default(),
         )
         .expect_err(case);
         assert_eq!(
@@ -448,6 +449,7 @@ fn fix_formatted_text_cuts_a_text_past_35000_bytes_before_its_character_and_enti
         true,
         true,
         None,
+        &mut Recorder::default(),
     )
     .expect("a text that the cut fixes");
     assert!(text == [b'a'; 34999], "{} bytes", text.len());
@@ -474,6 +476,7 @@ fn fix_formatted_text_counts_the_bytes_that_trimming_the_start_drops() {
             true,
             false,
             Some(&mut ltrim_count),
+            &mut Recorder::default(),
         )
         .expect(case);
         assert_eq!(ltrim_count, *expected, "{case}");
@@ -505,6 +508,7 @@ fn fix_formatted_text_keeps_an_empty_text_with_its_entities_where_empty_strings_
             true,
             false,
             None,
+            &mut Recorder::default(),
         )
         .expect(case);
         assert_eq!(text, *expected_text, "{case}");
@@ -591,7 +595,7 @@ fn merge_new_entities_adds_each_new_entity_that_fits_among_the_entities() {
     ];
     for (case, entities, new_entities, expected) in cases {
         let mut merged = entities;
-        merge_new_entities(&mut merged, new_entities);
+        merge_new_entities(&mut merged, new_entities, &mut Recorder::default());
         assert_eq!(merged, expected, "{case}");
     }
 }
@@ -1466,7 +1470,7 @@ fn get_input_message_entities_encodes_each_type_a_bot_sets() {
     ];
     for (case, entity, expected) in cases {
         assert_eq!(
-            get_input_message_entities(&user_manager(), &[entity]),
+            get_input_message_entities(&user_manager(), &[entity], &mut Recorder::default()),
             [expected],
             "{case}"
         );
@@ -1492,7 +1496,7 @@ fn get_input_message_entities_leaves_out_each_type_a_bot_cannot_set() {
     ];
     for (case, entity) in cases {
         assert_eq!(
-            get_input_message_entities(&user_manager(), &[entity]),
+            get_input_message_entities(&user_manager(), &[entity], &mut Recorder::default()),
             [],
             "{case}"
         );
@@ -1503,7 +1507,7 @@ fn get_input_message_entities_leaves_out_each_type_a_bot_cannot_set() {
 fn get_input_message_entities_sends_splittable_entities_after_the_others() {
     let entities = [entity(Type::Bold, 0, 1), entity(Type::Code, 2, 1)];
     assert_eq!(
-        get_input_message_entities(&user_manager(), &entities),
+        get_input_message_entities(&user_manager(), &entities, &mut Recorder::default()),
         [
             telegram_api::MessageEntity::MessageEntityCode {
                 offset: 2,
@@ -1546,7 +1550,7 @@ fn get_input_message_entities_sends_100_entities_at_most_besides_custom_emoji() 
         ),
     ];
     for (case, entities, expected) in cases {
-        let sent = get_input_message_entities(&user_manager(), &entities);
+        let sent = get_input_message_entities(&user_manager(), &entities, &mut Recorder::default());
         let count = |is_type: fn(&telegram_api::MessageEntity) -> bool| {
             sent.iter().filter(|entity| is_type(entity)).count()
         };
@@ -1595,7 +1599,7 @@ fn a_text_reads_back_with_each_entity_a_bot_sets_but_a_mention_by_id() {
     let read_back = get_message_text(
         Some(&user_manager()),
         text.to_vec(),
-        get_input_message_entities(&user_manager(), &entities),
+        get_input_message_entities(&user_manager(), &entities, &mut Recorder::default()),
         true,
         true,
         &mut Recorder::default(),

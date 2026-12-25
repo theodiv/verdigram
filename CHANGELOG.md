@@ -19,6 +19,8 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Telegram's servers may drop.
 - Add the `Ipv6Host` mark for a refused link whose IPv6 host another C library
   may parse.
+- Add the `EntityOrder` mark for entities that tie in the server's sort, which
+  its build may order otherwise.
 - Add `Mark::scope` and `MarkScope`, the part of a verdict that a mark concerns.
 
 ### Changed

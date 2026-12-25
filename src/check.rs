@@ -186,13 +186,18 @@ fn send_message(field: &[u8], entities: &[u8]) -> Verdict {
         &mut recorder,
     ) {
         Ok(content) => content,
-        Err(status) => return refused(&status, build_marks(&recorder)),
+        Err(status) => {
+            let mut marks = build_marks(&recorder);
+            // No order of tied entities changes a refusal.
+            marks.retain(|mark| mark.kind() != MarkKind::EntityOrder);
+            return refused(&status, marks);
+        }
     };
 
     // The send query encodes the text's entities as Telegram's servers take
     // them (td/telegram/MessagesManager.cpp, SendMessageQuery::send()).
     let text = get_message_content_text(&content.content);
-    let sent = get_input_message_entities(&td.user_manager, &text.entities);
+    let sent = get_input_message_entities(&td.user_manager, &text.entities, &mut recorder);
     let mut marks = text_marks(&text.text);
     marks.extend(entity_marks(&sent));
     let entities = echo(&td, sent);
@@ -274,11 +279,14 @@ fn entity_marks(sent: &[MessageEntity]) -> Vec<Mark> {
 }
 
 fn build_marks(recorder: &Recorder) -> Vec<Mark> {
-    if recorder.events().contains(&Event::Ipv6Host) {
-        vec![Mark::new(MarkKind::Ipv6Host, MarkScope::Field)]
-    } else {
-        Vec::new()
-    }
+    [
+        (Event::Ipv6Host, MarkKind::Ipv6Host),
+        (Event::TieOrder, MarkKind::EntityOrder),
+    ]
+    .into_iter()
+    .filter(|(event, _)| recorder.events().contains(event))
+    .map(|(_, kind)| Mark::new(kind, MarkScope::Field))
+    .collect()
 }
 
 fn survival_is_decided_by_telegram(entity: &MessageEntity) -> bool {

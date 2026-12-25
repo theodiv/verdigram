@@ -11,8 +11,13 @@ pub(crate) fn c_str_at(str: &[u8], index: usize) -> u8 {
 
 /// Sorts `v` by `less`, a strict weak ordering, as `std::sort` does, but keeps
 /// the elements that tie in their order, where `std::sort` leaves theirs to the
-/// standard library.
-pub(crate) fn sort<T>(v: &mut [T], less: impl Fn(&T, &T) -> bool) {
+/// standard library, and raises [`Event::TieOrder`] where elements that tie
+/// differ.
+pub(crate) fn sort<T: PartialEq>(
+    v: &mut [T],
+    less: impl Fn(&T, &T) -> bool,
+    recorder: &mut Recorder,
+) {
     v.sort_by(|a, b| {
         if less(a, b) {
             Ordering::Less
@@ -22,6 +27,12 @@ pub(crate) fn sort<T>(v: &mut [T], less: impl Fn(&T, &T) -> bool) {
             Ordering::Equal
         }
     });
+    if v.iter()
+        .zip(v.iter().skip(1))
+        .any(|(a, b)| !less(a, b) && a != b)
+    {
+        recorder.raise(Event::TieOrder);
+    }
 }
 
 #[derive(Default)]
@@ -44,6 +55,7 @@ impl Recorder {
 #[derive(PartialEq)]
 pub(crate) enum Event {
     Ipv6Host,
+    TieOrder,
 }
 
 /// Parses `src` up to its first 0 as an IPv6 address, as glibc's and musl's
@@ -179,7 +191,7 @@ mod tests {
     #[test]
     fn sort_keeps_the_elements_that_tie_in_their_order() {
         let mut v = [(1, 'a'), (0, 'b'), (1, 'c'), (0, 'd')];
-        sort(&mut v, |a, b| a.0 < b.0);
+        sort(&mut v, |a, b| a.0 < b.0, &mut Recorder::default());
         assert_eq!(v, [(0, 'b'), (0, 'd'), (1, 'a'), (1, 'c')]);
     }
 
