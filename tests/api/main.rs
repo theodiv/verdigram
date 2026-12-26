@@ -255,6 +255,97 @@ fn a_link_to_an_ipv6_host_another_c_library_parses_marks_its_refusal_as_the_buil
 }
 
 #[test]
+fn a_link_a_parse_mode_drops_for_its_ipv6_host_marks_the_verdict_as_the_build_decides_it() {
+    let ipv6_host = vec![(MarkKind::Ipv6Host, DependsOn::Build, MarkScope::Field)];
+    let past_the_length_limit = format!("[a](http://[::1%lo0]/){}", "x".repeat(4096));
+    for (case, parse_mode, text, refused, expected) in [
+        (
+            "Markdown",
+            "Markdown",
+            "[a](http://[::1%lo0]/)",
+            false,
+            ipv6_host.clone(),
+        ),
+        (
+            "MarkdownV2",
+            "MarkdownV2",
+            "[a](http://[::1%lo0]/)",
+            false,
+            ipv6_host.clone(),
+        ),
+        (
+            "HTML",
+            "HTML",
+            r#"<a href="http://[::1%lo0]/">a</a>"#,
+            false,
+            ipv6_host.clone(),
+        ),
+        (
+            "a refusal after the parse",
+            "MarkdownV2",
+            past_the_length_limit.as_str(),
+            true,
+            ipv6_host,
+        ),
+        (
+            "a refusal by the parse",
+            "HTML",
+            r#"<a href="http://[::1%lo0]/">a</a><b>"#,
+            true,
+            vec![],
+        ),
+        (
+            "a host every C library parses",
+            "HTML",
+            r#"<a href="http://[::1]/">a</a>"#,
+            false,
+            vec![],
+        ),
+    ] {
+        let verdict = check(
+            &Request::new(Method::SendMessage, text.as_bytes()).parse_mode(parse_mode.as_bytes()),
+        );
+        assert_eq!(
+            (matches!(verdict, Verdict::Refused(_)), marks(&verdict)),
+            (refused, expected),
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn links_a_parse_mode_ties_in_its_sort_mark_an_acceptance_as_the_build_decides_it() {
+    let entity_order = vec![(MarkKind::EntityOrder, DependsOn::Build, MarkScope::Field)];
+    // The bold entity closes last, so the parse sorts its entities, which it
+    // skips where they are already in order.
+    for (case, parse_mode, text, expected) in [
+        (
+            "MarkdownV2",
+            "MarkdownV2",
+            "*a[[b](http://x.y)](http://z.w)*",
+            entity_order.clone(),
+        ),
+        (
+            "HTML",
+            "HTML",
+            r#"<b>a<a href="http://x.y"><a href="http://z.w">b</a></a></b>"#,
+            entity_order,
+        ),
+        (
+            "two links over one text alone",
+            "MarkdownV2",
+            "[[b](http://x.y)](http://z.w)",
+            vec![],
+        ),
+    ] {
+        let verdict = check(
+            &Request::new(Method::SendMessage, text.as_bytes()).parse_mode(parse_mode.as_bytes()),
+        );
+        assert_eq!(marks(&verdict), expected, "{case}");
+    }
+}
+
+#[test]
 fn entities_that_tie_in_the_sort_yet_differ_mark_an_acceptance_as_the_build_decides_it() {
     let entity_order = vec![(MarkKind::EntityOrder, DependsOn::Build, MarkScope::Field)];
     let bold = r#"{"type":"bold","offset":6,"length":4}"#;

@@ -34,6 +34,7 @@ static BUILD: Mutex<()> = Mutex::new(());
 pub(crate) struct Request<'a> {
     pub(crate) method: &'a str,
     pub(crate) field: &'a [u8],
+    pub(crate) parse_mode: &'a [u8],
     pub(crate) entities: &'a [u8],
 }
 
@@ -507,10 +508,12 @@ fn jobs_for(cores: usize, memory: u64) -> usize {
 fn encode(request: &Request<'_>) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut line = String::with_capacity(
-        request.method.len() + 3 + 2 * (request.field.len() + request.entities.len()),
+        request.method.len()
+            + 4
+            + 2 * (request.field.len() + request.parse_mode.len() + request.entities.len()),
     );
     line.push_str(request.method);
-    for bytes in [request.field, request.entities] {
+    for bytes in [request.field, request.parse_mode, request.entities] {
         line.push('\t');
         for byte in bytes {
             line.push(char::from(HEX[usize::from(byte >> 4)]));
@@ -528,7 +531,7 @@ mod tests {
     use crate::support::errors::report;
 
     // Each text with the verdict line derived by hand from the pinned code.
-    fn texts() -> Vec<(&'static str, Vec<u8>, String)> {
+    fn texts() -> Vec<(&'static str, Vec<u8>, &'static str, String)> {
         let refused = |description: &str| {
             format!(r#"{{"ok":false,"error_code":400,"description":"Bad Request: {description}"}}"#)
         };
@@ -537,6 +540,7 @@ mod tests {
             (
                 "a plain text",
                 b"Hello, world".to_vec(),
+                "",
                 accepted("Hello, world"),
             ),
             // The server refuses an empty text before TDLib reads it
@@ -545,6 +549,7 @@ mod tests {
             (
                 "an empty text",
                 Vec::new(),
+                "",
                 refused("message text is empty"),
             ),
             // Trimmed, nothing is left (td/telegram/MessageEntity.cpp,
@@ -552,6 +557,7 @@ mod tests {
             (
                 "a text of spaces",
                 b"   ".to_vec(),
+                "",
                 refused("text must be non-empty"),
             ),
             // The server's cap on a text's bytes (telegram-bot-api/Client.cpp,
@@ -559,6 +565,7 @@ mod tests {
             (
                 "a text one byte past the server's cap",
                 vec![b'a'; 32_769],
+                "",
                 refused("text is too long"),
             ),
             // The server writes a character past ASCII as \u and four hex
@@ -566,6 +573,7 @@ mod tests {
             (
                 "a text of 4096 code points",
                 "\u{e9}".repeat(4096).into_bytes(),
+                "",
                 accepted(&"\\u00e9".repeat(4096)),
             ),
             // TDLib's length check counts code points
@@ -573,7 +581,19 @@ mod tests {
             (
                 "a text of 4097 code points",
                 "\u{e9}".repeat(4097).into_bytes(),
+                "",
                 refused("message is too long"),
+            ),
+            // HTML's tags become entities (td/telegram/MessageEntity.cpp, parse_html()).
+            (
+                "a text in HTML",
+                b"<b>Hello</b>, world".to_vec(),
+                "HTML",
+                concat!(
+                    r#"{"ok":true,"text":"Hello, world","#,
+                    r#""entities":[{"offset":0,"length":5,"type":"bold"}]}"#
+                )
+                .to_owned(),
             ),
         ]
     }
@@ -586,9 +606,10 @@ mod tests {
         let texts = texts();
         let requests: Vec<Request<'_>> = texts
             .iter()
-            .map(|(_, field, _)| Request {
+            .map(|(_, field, parse_mode, _)| Request {
                 method: "sendMessage",
                 field,
+                parse_mode: parse_mode.as_bytes(),
                 entities: b"",
             })
             .collect();
@@ -597,7 +618,7 @@ mod tests {
             .answer(folder.path(), &requests)
             .unwrap_or_else(|err| panic!("{}", report(&err)));
 
-        for ((name, _, expected), answer) in texts.iter().zip(&answers) {
+        for ((name, _, _, expected), answer) in texts.iter().zip(&answers) {
             assert!(
                 answer == expected,
                 "{name}: the reference answered {answer}"
@@ -688,14 +709,15 @@ mod tests {
     }
 
     #[test]
-    fn a_request_is_its_method_then_its_field_and_its_entities_in_hex_each_after_a_tab() {
+    fn a_request_is_its_method_then_its_field_parse_mode_and_entities_in_hex_each_after_a_tab() {
         let request = Request {
             method: "sendMessage",
             field: b"\x00\xffa\n",
+            parse_mode: b"HTML",
             entities: b"[]",
         };
 
-        assert_eq!(encode(&request), "sendMessage\t00ff610a\t5b5d\n");
+        assert_eq!(encode(&request), "sendMessage\t00ff610a\t48544d4c\t5b5d\n");
     }
 
     #[test]

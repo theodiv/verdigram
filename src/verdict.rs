@@ -251,7 +251,8 @@ pub enum MarkKind {
     Ipv6Host,
     /// Entities that tie in the pinned server's sort yet differ, such as two
     /// links over one text, of which the verdict keeps the first the request
-    /// lists, where the server's build decides which one stays.
+    /// lists, or with a parse mode the one its markup closes first, where the
+    /// server's build decides which one stays.
     EntityOrder,
 }
 

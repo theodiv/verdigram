@@ -108,6 +108,7 @@ fn answer(
         .map(|(drawn, entities)| reference::Request {
             method: name,
             field: &drawn.field,
+            parse_mode: b"",
             entities,
         })
         .collect();

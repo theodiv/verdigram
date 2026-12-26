@@ -107,25 +107,59 @@ impl FromStr for Method {
     }
 }
 
-/// A request of a method: its formatted-text field and the field's entities,
-/// each as the server holds it once its HTTP layer has decoded the request,
-/// and each other parameter at its default.
+/// A request of a method: its formatted-text field with the field's parse mode
+/// and entities, each as the server holds it once its HTTP layer has decoded
+/// the request, and each other parameter at its default.
 #[derive(Clone, Debug)]
 pub struct Request<'a> {
     method: Method,
     field: &'a [u8],
+    parse_mode: &'a [u8],
     entities: &'a [u8],
 }
 
 impl<'a> Request<'a> {
     /// Returns a request of `method` whose formatted-text field holds `field`,
-    /// without entities.
+    /// without a parse mode or entities.
     pub fn new(method: Method, field: &'a [u8]) -> Self {
         Self {
             method,
             field,
+            parse_mode: &[],
             entities: &[],
         }
+    }
+
+    /// Returns the request with the field's parse mode, the parameter beside
+    /// the field that names its markup, such as `parse_mode` beside
+    /// `sendMessage`'s `text`.
+    ///
+    /// The server reads the markup of `HTML`, `MarkdownV2`, and `Markdown`, and
+    /// ignores the request's entities. An empty parse mode, or `none`, leaves the
+    /// field as it is, and the server refuses any other. It matches each name in
+    /// any case of its ASCII letters.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use verdigram::{EntityKind, Method, Request, Verdict, check};
+    ///
+    /// let request = Request::new(Method::SendMessage, b"<b>Hello</b>, world")
+    ///     .parse_mode(b"HTML");
+    /// let Verdict::Accepted(accepted) = check(&request) else {
+    ///     panic!("the server refuses the text");
+    /// };
+    /// assert_eq!(accepted.text(), "Hello, world");
+    /// let bold = &accepted.entities()[0];
+    /// assert_eq!(
+    ///     (bold.kind(), bold.offset(), bold.length()),
+    ///     (EntityKind::Bold, 0, 5)
+    /// );
+    /// ```
+    #[must_use]
+    pub fn parse_mode(mut self, parse_mode: &'a [u8]) -> Self {
+        self.parse_mode = parse_mode;
+        self
     }
 
     /// Returns the request with the field's entities, the JSON array of the
@@ -157,10 +191,11 @@ impl<'a> Request<'a> {
     }
 }
 
-fn send_message(field: &[u8], entities: &[u8]) -> Verdict {
+fn send_message(field: &[u8], parse_mode: &[u8], entities: &[u8]) -> Verdict {
     let query = Query {
         args: vec![
             (b"text".as_slice(), field),
+            (b"parse_mode".as_slice(), parse_mode),
             (b"entities".as_slice(), entities),
         ],
     };
@@ -352,7 +387,7 @@ fn refused(status: &Status, marks: Vec<Mark>) -> Verdict {
 #[must_use]
 pub fn check(request: &Request<'_>) -> Verdict {
     match request.method {
-        Method::SendMessage => send_message(request.field, request.entities),
+        Method::SendMessage => send_message(request.field, request.parse_mode, request.entities),
     }
 }
 
