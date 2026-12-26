@@ -72,7 +72,7 @@ pub(crate) fn is_space(c: u8) -> bool {
 }
 
 // Ported from tdutils/td/utils/misc.h, is_alpha().
-fn is_alpha(c: u8) -> bool {
+pub(crate) fn is_alpha(c: u8) -> bool {
     let c = c | 0x20;
     c.is_ascii_lowercase()
 }
