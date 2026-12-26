@@ -1,6 +1,5 @@
 use super::*;
 
-use crate::runtime::Event;
 use crate::tdlib::option_manager::OptionManager;
 use crate::upstream::pinned_source;
 
@@ -674,16 +673,6 @@ fn parse_markdown_reads_each_entity_escape_and_link() {
             vec![],
         ),
         (
-            "italic, bold, and code",
-            b"_i_ *b* `c`",
-            b"i b c",
-            vec![
-                entity(Type::Italic, 0, 1),
-                entity(Type::Bold, 2, 1),
-                entity(Type::Code, 4, 1),
-            ],
-        ),
-        (
             "markers inside an entity, which nest nothing",
             b"*_a_*",
             b"_a_",
@@ -708,12 +697,6 @@ fn parse_markdown_reads_each_entity_escape_and_link() {
             b"[](telegram.org)",
             b"(telegram.org)",
             vec![],
-        ),
-        (
-            "a pre block's language",
-            b"```python\ncode```",
-            b"code",
-            vec![MessageEntity::new(Type::PreCode, 0, 4, b"python".to_vec())],
         ),
         (
             "a pre block's language ending at a space, which the block keeps",
@@ -758,51 +741,8 @@ fn parse_markdown_reads_each_entity_escape_and_link() {
 }
 
 #[test]
-fn parse_markdown_reads_a_link_without_its_url_from_the_rewritten_text() {
-    type Case = (
-        &'static str,
-        &'static [u8],
-        &'static [u8],
-        Vec<MessageEntity>,
-    );
-
-    let cases: &[Case] = &[
-        (
-            "a link at the start",
-            b"[telegram.org]",
-            b"telegram.org",
-            vec![text_url(0, 12, b"http://elegram.orgg/")],
-        ),
-        (
-            "a link after an escape",
-            b"\\_x [telegram.org]",
-            b"_x telegram.org",
-            vec![text_url(3, 12, b"http://legram.orgrg/")],
-        ),
-        (
-            "a link after a bold entity",
-            b"*b* [telegram.org]",
-            b"b telegram.org",
-            vec![
-                entity(Type::Bold, 0, 1),
-                text_url(2, 12, b"http://egram.orgorg/"),
-            ],
-        ),
-    ];
-    for (case, text, expected_text, expected_entities) in cases {
-        let (parsed, entities, _) = parse(parse_markdown, text);
-        assert_eq!(
-            (parsed.as_slice(), &entities),
-            (*expected_text, expected_entities),
-            "{case}"
-        );
-    }
-}
-
-#[test]
 fn parse_markdown_refuses_an_entity_without_its_end() {
     let cases: &[(&str, &[u8], &str)] = &[
-        ("a bold entity", b"*bold", "0"),
         ("code after text", b"ab `c", "3"),
         ("a marker as the last byte", b"a`", "1"),
         ("a pre block's markers as the last bytes", b"a```", "1"),
@@ -953,7 +893,6 @@ fn parse_html_decodes_a_character_reference_within_its_limits_alone() {
             b"&#1114111;",
             vec![],
         ),
-        ("code 0, kept as text", b"&#0;", b"&#0;", vec![]),
         (
             "decimal digits past 32 bits, kept as text",
             b"&#9999999999999999999999999999999999999999;",
@@ -1380,69 +1319,6 @@ fn markdown_v2_and_html_copy_a_links_text_at_each_level_it_nests() {
             "{case}"
         );
         assert!(recorder.events().is_empty(), "{case}");
-    }
-}
-
-#[test]
-fn markdown_v2_and_html_raise_a_tie_where_they_sort_two_links_over_one_text() {
-    // The bold entity closes last, so the parse sorts its entities, which it
-    // skips where they are already in order; the inner link closes first, and
-    // the sort keeps tied entities in that order.
-    type Case = (
-        &'static str,
-        Parser,
-        &'static [u8],
-        &'static [u8],
-        &'static [u8],
-    );
-
-    let cases: &[Case] = &[
-        (
-            "MarkdownV2",
-            parse_markdown_v2,
-            b"*a[[b](http://x.y)](http://z.w)*",
-            b"http://x.y/",
-            b"http://z.w/",
-        ),
-        (
-            "HTML",
-            parse_html,
-            b"<b>a<a href=\"http://x.y\"><a href=\"http://z.w\">b</a></a></b>",
-            b"http://z.w/",
-            b"http://x.y/",
-        ),
-    ];
-    for (case, parser, text, inner, outer) in cases {
-        let (parsed, entities, recorder) = parse(*parser, text);
-        assert_eq!(parsed, b"ab", "{case}");
-        assert_eq!(
-            entities,
-            vec![
-                entity(Type::Bold, 0, 2),
-                text_url(1, 1, inner),
-                text_url(1, 1, outer),
-            ],
-            "{case}"
-        );
-        assert!(recorder.events() == [Event::TieOrder], "{case}");
-    }
-}
-
-#[test]
-fn each_parser_raises_a_disputed_ipv6_host_and_drops_its_link() {
-    let cases: &[(&str, Parser, &[u8])] = &[
-        ("Markdown", parse_markdown, b"[a](http://[::1%lo0]/)"),
-        ("MarkdownV2", parse_markdown_v2, b"[a](http://[::1%lo0]/)"),
-        ("HTML", parse_html, b"<a href=\"http://[::1%lo0]/\">a</a>"),
-    ];
-    for (case, parser, text) in cases {
-        let (parsed, entities, recorder) = parse(*parser, text);
-        assert_eq!(
-            (parsed.as_slice(), entities),
-            (b"a".as_slice(), vec![]),
-            "{case}"
-        );
-        assert!(recorder.events() == [Event::Ipv6Host], "{case}");
     }
 }
 

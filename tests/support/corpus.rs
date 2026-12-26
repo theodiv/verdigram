@@ -17,6 +17,7 @@ pub(crate) struct Case {
     pub(crate) name: String,
     pub(crate) method: String,
     pub(crate) field: Vec<u8>,
+    pub(crate) parse_mode: Vec<u8>,
     pub(crate) entities: Vec<u8>,
     pub(crate) verdict: Vec<u8>,
 }
@@ -58,6 +59,7 @@ pub(crate) fn read(package: &Path) -> Result<Vec<Case>, Error> {
     for folder in entries(&package.join(CORPUS))? {
         let method = name_of(&folder)?.to_owned();
         let mut fields = BTreeMap::new();
+        let mut parse_modes = BTreeMap::new();
         let mut entities = BTreeMap::new();
         let mut verdicts = BTreeMap::new();
         for file in entries(&folder)? {
@@ -69,6 +71,7 @@ pub(crate) fn read(package: &Path) -> Result<Vec<Case>, Error> {
             let (stem, extension) = name.rsplit_once('.').ok_or_else(unexpected)?;
             let files = match extension {
                 "text" => &mut fields,
+                "parse_mode" => &mut parse_modes,
                 "entities" => &mut entities,
                 "verdict" => &mut verdicts,
                 _ => return Err(unexpected()),
@@ -87,12 +90,18 @@ pub(crate) fn read(package: &Path) -> Result<Vec<Case>, Error> {
             cases.push(Case {
                 name: format!("{method}/{stem}"),
                 method: method.clone(),
+                parse_mode: parse_modes.remove(&stem).unwrap_or_default(),
                 entities: entities.remove(&stem).unwrap_or_default(),
                 field,
                 verdict,
             });
         }
-        if let Some(stem) = verdicts.keys().chain(entities.keys()).next() {
+        if let Some(stem) = verdicts
+            .keys()
+            .chain(parse_modes.keys())
+            .chain(entities.keys())
+            .next()
+        {
             return Err(Error::Missing {
                 path: folder.join(format!("{stem}.text")),
             });
@@ -143,12 +152,13 @@ mod tests {
     }
 
     #[test]
-    fn read_gives_each_case_with_its_field_its_entities_and_its_line_in_order() {
+    fn read_gives_each_case_with_its_field_parse_mode_entities_and_line_in_order() {
         let root = tempfile::tempdir().expect("a temporary folder");
         write(
             root.path(),
             &[
                 ("sendMessage/b.text", b"\xff"),
+                ("sendMessage/b.parse_mode", b"HTML"),
                 ("sendMessage/b.entities", b"[1]"),
                 ("sendMessage/b.verdict", b"{}\n"),
                 ("sendMessage/a.text", b""),
@@ -165,6 +175,7 @@ mod tests {
                     case.name.as_str(),
                     case.method.as_str(),
                     case.field.as_slice(),
+                    case.parse_mode.as_slice(),
                     case.entities.as_slice(),
                     case.verdict.as_slice(),
                 )
@@ -178,12 +189,14 @@ mod tests {
                     "sendMessage",
                     b"".as_slice(),
                     b"".as_slice(),
+                    b"".as_slice(),
                     b"[]\n".as_slice()
                 ),
                 (
                     "sendMessage/b",
                     "sendMessage",
                     b"\xff".as_slice(),
+                    b"HTML".as_slice(),
                     b"[1]".as_slice(),
                     b"{}\n".as_slice()
                 ),
@@ -202,6 +215,11 @@ mod tests {
             (
                 "a line without its field",
                 "sendMessage/a.verdict",
+                "a.text",
+            ),
+            (
+                "a parse mode without its field",
+                "sendMessage/a.parse_mode",
                 "a.text",
             ),
             (

@@ -1,0 +1,1 @@
+{"ok":true,"text":"ab","entities":[{"offset":0,"length":1,"type":"bold"},{"offset":1,"length":1,"type":"text_link","url":"http://x.y/"},{"offset":1,"length":1,"type":"bold"}]}

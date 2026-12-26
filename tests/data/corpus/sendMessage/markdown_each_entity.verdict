@@ -1,0 +1,1 @@
+{"ok":true,"text":"bold italic code pre let x; link mention","entities":[{"offset":0,"length":4,"type":"bold"},{"offset":5,"length":6,"type":"italic"},{"offset":12,"length":4,"type":"code"},{"offset":17,"length":3,"type":"pre"},{"offset":21,"length":6,"type":"pre","language":"rust"},{"offset":28,"length":4,"type":"text_link","url":"http://example.com/"}]}

@@ -7,6 +7,13 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Add `Request::parse_mode`, which checks `sendMessage`'s `text` in its
+  `parse_mode`: `HTML`, `MarkdownV2`, or `Markdown`.
+- Mark with `Ipv6Host` a verdict whose parse mode drops a link to an IPv6 host
+  another C library parses.
+
 ## [0.2.0] - 2026-12-25
 
 ### Added
