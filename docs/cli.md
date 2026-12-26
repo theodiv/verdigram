@@ -8,7 +8,7 @@ codes.
 ```text
 Telegram message formatting checker ported from the Bot API server.
 
-Usage: verdigram --method <NAME> [--entities <JSON> | --entities-file <PATH>] [PATH]
+Usage: verdigram --method <NAME> [--parse-mode <MODE>] [--entities <JSON> | --entities-file <PATH>] [PATH]
        verdigram --pin
 
 Arguments:
@@ -16,6 +16,7 @@ Arguments:
 
 Options:
       --method <NAME>         The Bot API method whose field to check, such as sendMessage
+      --parse-mode <MODE>     The field's parse mode: HTML, MarkdownV2, or Markdown
       --entities <JSON>       The JSON array of the field's entities, such as sendMessage's entities
       --entities-file <PATH>  The file that holds the field's entities; - reads the standard input
       --pin                   Print the releases and commits of the pinned server
@@ -28,6 +29,12 @@ Options:
 - `--method <NAME>` — the method whose field a check takes, as the Bot API's
   documentation names it, in any case of its ASCII letters, as the server
   matches a method's name: `sendMessage`, whose field is its `text`.
+- `--parse-mode <MODE>` — the parameter beside the field that names its
+  markup, `sendMessage`'s `parse_mode`, its bytes as given, in UTF-8 on Windows;
+  none by default. The server matches each mode in any case of its ASCII
+  letters, and with one ignores the entities. An empty mode, or `none`, leaves
+  the field as it is, and the server refuses the field in any other mode, such
+  as `MarkdownV3`.
 - `--entities <JSON>` — the parameter beside the field that holds its entities,
   `sendMessage`'s `entities`, its bytes as given, in UTF-8 on Windows; none by
   default. A value that is not a JSON array leaves the field without entities,
@@ -42,15 +49,15 @@ Options:
 ## Input
 
 A check reads the field's bytes from `PATH`, or from standard input without
-`PATH` or with `-`, and the entities' bytes from `--entities`, or from
-`--entities-file`'s `PATH`, which also accepts `-`, each as the server holds it
-once its HTTP layer has decoded the request, and takes each other parameter of
-the request at its default. At most one of the two reads standard input. The
-program reads 32,769 bytes of the field at most, one past the server's cap,
-since the server refuses any longer field whatever its bytes, and 1,048,577
-bytes of the entities, one past the cap of the server's HTTP layer on a
-request's parameters: no verdict covers larger entities, so the program fails on
-them without a check, exiting `1`.
+`PATH` or with `-`, the parse mode's from `--parse-mode`, and the entities' from
+`--entities`, or from `--entities-file`'s `PATH`, which also accepts `-`, each
+as the server holds it once its HTTP layer has decoded the request, and takes
+each other parameter of the request at its default. At most one of the field and
+the entities reads standard input. The program reads 32,769 bytes of the field
+at most, one past the server's cap, since the server refuses any longer field
+whatever its bytes, and 1,048,577 bytes of the entities, one past the cap of the
+server's HTTP layer on a request's parameters: no verdict covers larger
+entities, so the program fails on them without a check, exiting `1`.
 
 ## Output
 
@@ -102,6 +109,10 @@ $ printf '  Hello,\r\nworld  ' | verdigram --method sendMessage
 $ printf '' | verdigram --method sendMessage; echo "exit $?"
 {"ok":false,"error_code":400,"description":"Bad Request: message text is empty","marks":[]}
 exit 65
+$ printf '<b>Hello</b>, world' | verdigram --method sendMessage --parse-mode HTML
+{"ok":true,"text":"Hello, world","entities":[{"offset":0,"length":5,"type":"bold"}],"marks":[]}
+$ printf 'Hello, world!' | verdigram --method sendMessage --parse-mode MarkdownV2
+{"ok":false,"error_code":400,"description":"Bad Request: can't parse entities: Character '!' is reserved and must be escaped with the preceding '\\'","marks":[]}
 $ printf 'Hello, world' | verdigram --method sendMessage --entities '[{"type":"bold","offset":0,"length":5}]'
 {"ok":true,"text":"Hello, world","entities":[{"offset":0,"length":5,"type":"bold"}],"marks":[]}
 $ printf 'Read the docs' > field.txt

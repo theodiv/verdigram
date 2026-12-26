@@ -4,6 +4,7 @@
 mod support;
 
 use std::env;
+use std::ffi::OsStr;
 use std::fs;
 use std::io::{ErrorKind, Write};
 use std::path::Path;
@@ -71,6 +72,19 @@ fn reference_help() -> String {
     text[start..end].to_owned()
 }
 
+#[cfg(unix)]
+fn argument(bytes: &[u8]) -> Option<&OsStr> {
+    use std::os::unix::ffi::OsStrExt;
+
+    Some(OsStr::from_bytes(bytes))
+}
+
+// Windows holds an argument as UTF-16.
+#[cfg(not(unix))]
+fn argument(bytes: &[u8]) -> Option<&OsStr> {
+    std::str::from_utf8(bytes).ok().map(OsStr::new)
+}
+
 fn first_difference(given: &[u8], expected: &[u8]) -> Option<usize> {
     let shorter = given.len().min(expected.len());
     given
@@ -113,11 +127,10 @@ fn pin_writes_the_pins_of_the_server_as_one_json_line() {
 #[test]
 fn a_check_writes_the_line_the_reference_recorded_for_each_case_of_the_corpus() {
     let package = Path::new(env!("CARGO_MANIFEST_DIR"));
-    // The program takes no parse mode, so it runs the cases without one.
     let cases: Vec<_> = corpus::read(package)
         .unwrap_or_else(|err| panic!("{}", report(&err)))
         .into_iter()
-        .filter(|case| case.parse_mode.is_empty())
+        .filter(|case| argument(&case.parse_mode).is_some())
         .collect();
     assert!(!cases.is_empty(), "the corpus holds no case");
     let folder = tempfile::tempdir().expect("a temporary folder");
@@ -126,6 +139,9 @@ fn a_check_writes_the_line_the_reference_recorded_for_each_case_of_the_corpus() 
     let mut differing = Vec::new();
     for case in &cases {
         let mut check = command(&["--method", &case.method]);
+        if let Some(parse_mode) = argument(&case.parse_mode).filter(|mode| !mode.is_empty()) {
+            check.arg("--parse-mode").arg(parse_mode);
+        }
         // A file passes the entities' bytes as they are on every system.
         if !case.entities.is_empty() {
             fs::write(&entities, &case.entities).expect("the entities' file");
@@ -296,7 +312,6 @@ fn each_form_of_a_checks_entities_reads_the_same_entities() {
 #[cfg(unix)]
 #[test]
 fn entities_that_are_not_utf8_reach_the_check_as_their_bytes() {
-    use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
 
     let entities = b"[{\"type\":\"text_link\",\"offset\":0,\"length\":5,\
@@ -521,7 +536,6 @@ fn a_usage_error_quotes_at_most_32_characters_of_an_argument() {
 #[cfg(unix)]
 #[test]
 fn a_methods_name_that_is_not_utf8_is_a_usage_error() {
-    use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
 
     let out = command(&["--method"])
