@@ -32,6 +32,7 @@ const IN_ORDER_MAX: usize = 16;
 #[derive(Clone)]
 struct Drawn {
     field: Vec<u8>,
+    parse_mode: Vec<u8>,
     entities: Entities,
 }
 
@@ -53,16 +54,11 @@ fn count() -> usize {
     })
 }
 
-fn compare(name: &str, fields: Vec<Vec<u8>>, entities: Vec<Entities>, seed: u64) {
+fn compare(name: &str, drawn: Vec<Drawn>, seed: u64) {
     let method: Method = name
         .parse()
         .unwrap_or_else(|err| panic!("{name}: {}", report(&err)));
     let reference = Reference::build().unwrap_or_else(|err| panic!("{}", report(&err)));
-    let drawn: Vec<Drawn> = fields
-        .into_iter()
-        .zip(entities)
-        .map(|(field, entities)| Drawn { field, entities })
-        .collect();
     let answers = answer(&reference, name, &drawn)
         .unwrap_or_else(|err| panic!("seed {seed}: {}", report(&err)));
 
@@ -88,9 +84,10 @@ fn compare(name: &str, fields: Vec<Vec<u8>>, entities: Vec<Entities>, seed: u64)
         Err(err) => report(&err),
     };
     panic!(
-        "check differs on seed {seed}, request {number}, shrunk to the field {} and the \
-         entities {}: the project gives {ours}, the pinned server {theirs}",
+        "check differs on seed {seed}, request {number}, shrunk to the field {}, the parse \
+         mode {}, and the entities {}: the project gives {ours}, the pinned server {theirs}",
         shown(&smallest.field),
+        shown(&smallest.parse_mode),
         shown(&smallest.entities.bytes())
     );
 }
@@ -108,7 +105,7 @@ fn answer(
         .map(|(drawn, entities)| reference::Request {
             method: name,
             field: &drawn.field,
-            parse_mode: b"",
+            parse_mode: &drawn.parse_mode,
             entities,
         })
         .collect();
@@ -123,7 +120,11 @@ fn our_answer(method: Method, drawn: &Drawn) -> Result<Ours, String> {
     let entities = drawn.entities.bytes();
     // A panic shrinks and fails as a difference does.
     panic::catch_unwind(|| {
-        let verdict = check(&Request::new(method, &drawn.field).entities(&entities));
+        let verdict = check(
+            &Request::new(method, &drawn.field)
+                .parse_mode(&drawn.parse_mode)
+                .entities(&entities),
+        );
         let marks = match &verdict {
             Verdict::Accepted(accepted) => accepted.marks(),
             Verdict::Refused(refused) => refused.marks(),
@@ -152,7 +153,7 @@ fn agrees(ours: &Result<Ours, String>, theirs: &Result<Answer, LineError>, drawn
         // The reference's sort may keep another of the entities that tie.
         (Ok(ours), Ok(theirs)) => {
             ours.entity_order
-                && entity_count(&drawn.entities) > IN_ORDER_MAX
+                && entity_count(drawn) > IN_ORDER_MAX
                 && matches!(ours.answer, Answer::Accepted { .. })
                 && matches!(theirs, Answer::Accepted { .. })
         }
@@ -160,11 +161,59 @@ fn agrees(ours: &Result<Ours, String>, theirs: &Result<Answer, LineError>, drawn
     }
 }
 
-fn entity_count(entities: &Entities) -> usize {
-    match entities {
-        Entities::Array { members, .. } => members.len(),
-        Entities::Value(_) => 0,
+// The most entities a sort can hold: those the request lists, or with a parse
+// mode, those its markup can open, which the server reads in their place
+// (telegram-bot-api/Client.cpp, Client::get_formatted_text()).
+fn entity_count(drawn: &Drawn) -> usize {
+    match drawn.parse_mode.to_ascii_lowercase().as_slice() {
+        b"html" => html_openers(&drawn.field),
+        b"markdownv2" => markdown_v2_openers(&drawn.field),
+        b"markdown" => markdown_openers(&drawn.field),
+        _ => match &drawn.entities {
+            Entities::Array { members, .. } => members.len(),
+            Entities::Value(_) => 0,
+        },
     }
+}
+
+// Each entity opens with a start tag
+// (td/telegram/MessageEntity.cpp, parse_html()).
+fn html_openers(field: &[u8]) -> usize {
+    let mut count = 0;
+    let mut bytes = field.iter().peekable();
+    while let Some(&byte) = bytes.next() {
+        if byte == b'<' && bytes.peek() != Some(&&b'/') {
+            count += 1;
+        }
+    }
+    count
+}
+
+// A markup that parses gives each entity two of its paired characters, or one
+// bracket or quote mark, and an escaped character none
+// (td/telegram/MessageEntity.cpp, parse_markdown_v2()).
+fn markdown_v2_openers(field: &[u8]) -> usize {
+    let (mut paired, mut single) = (0, 0);
+    let mut bytes = field.iter().peekable();
+    while let Some(&byte) = bytes.next() {
+        match byte {
+            b'\\' if bytes.peek().is_some_and(|&&next| (1..=126).contains(&next)) => {
+                bytes.next();
+            }
+            b'*' | b'_' | b'~' | b'|' | b'`' => paired += 1,
+            b'[' | b'>' => single += 1,
+            _ => {}
+        }
+    }
+    paired / 2 + single
+}
+
+// As in MarkdownV2, but an entity's text takes no escape, so each character
+// counts (td/telegram/MessageEntity.cpp, parse_markdown()).
+fn markdown_openers(field: &[u8]) -> usize {
+    let paired = field.iter().filter(|byte| b"*_`".contains(byte)).count();
+    let single = field.iter().filter(|&&byte| byte == b'[').count();
+    paired / 2 + single
 }
 
 fn shrink(
@@ -174,18 +223,20 @@ fn shrink(
     mut drawn: Drawn,
 ) -> Result<Drawn, reference::Error> {
     if let Entities::Array { members, space } = &drawn.entities {
-        let (field, space) = (drawn.field.clone(), *space);
+        let (field, parse_mode, space) = (drawn.field.clone(), drawn.parse_mode.clone(), *space);
         drawn = smallest(reference, name, method, members.clone(), |members| Drawn {
             field: field.clone(),
+            parse_mode: parse_mode.clone(),
             entities: Entities::Array {
                 members: members.to_vec(),
                 space,
             },
         })?;
     }
-    let entities = drawn.entities.clone();
+    let (parse_mode, entities) = (drawn.parse_mode.clone(), drawn.entities.clone());
     smallest(reference, name, method, drawn.field, |field| Drawn {
         field: field.to_vec(),
+        parse_mode: parse_mode.clone(),
         entities: entities.clone(),
     })
 }

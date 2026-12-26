@@ -1,10 +1,10 @@
 // The server's cap
 // (telegram-bot-api/Client.cpp, Client::get_formatted_text()).
-const TEXT_BYTES_MAX: usize = 1 << 15;
+pub(crate) const TEXT_BYTES_MAX: usize = 1 << 15;
 
 // TDLib's limit
 // (td/telegram/MessageContent.cpp, create_input_message_content()).
-const TEXT_CODE_POINTS_MAX: usize = 4096;
+pub(crate) const TEXT_CODE_POINTS_MAX: usize = 4096;
 
 // Characters TDLib's cleaning drops
 // (td/telegram/misc.cpp, clean_input_string()).
@@ -91,7 +91,7 @@ const INVALID: [&[u8]; 19] = [
 ];
 
 #[derive(Clone, Copy, PartialEq)]
-enum Class {
+pub(crate) enum Class {
     Ascii,
     Blank,
     Control,
@@ -186,7 +186,7 @@ fn draw_field(random: &mut Random) -> Vec<u8> {
     field
 }
 
-fn draw_palette(random: &mut Random) -> Vec<Class> {
+pub(crate) fn draw_palette(random: &mut Random) -> Vec<Class> {
     let mut palette: Vec<Class> = (0..=random.below(4))
         .map(|_| random.pick(&CLASSES))
         .collect();
@@ -201,7 +201,7 @@ fn draw_palette(random: &mut Random) -> Vec<Class> {
     palette
 }
 
-fn draw_piece(random: &mut Random, palette: &[Class]) -> Vec<u8> {
+pub(crate) fn draw_piece(random: &mut Random, palette: &[Class]) -> Vec<u8> {
     match random.pick(palette) {
         Class::Ascii => vec![0x21 + random.below(0x5f) as u8],
         Class::Blank => vec![random.pick(b" \n")],
@@ -242,7 +242,7 @@ fn encode(code_point: u32) -> Vec<u8> {
 }
 
 // Counts as TDLib does (tdutils/td/utils/utf8.h, utf8_length()).
-fn count_code_points(bytes: &[u8]) -> usize {
+pub(crate) fn count_code_points(bytes: &[u8]) -> usize {
     bytes.iter().filter(|&&byte| byte & 0xc0 != 0x80).count()
 }
 

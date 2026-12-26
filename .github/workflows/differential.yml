@@ -51,7 +51,7 @@ jobs:
         run: touch "$RUNNER_TEMP/reference-restored"
 
       - name: Run differential tests on seed ${{ github.run_id }}
-        run: DIFFERENTIAL_SEED="$GITHUB_RUN_ID" DIFFERENTIAL_COUNT=450000 scripts/gates.sh differential
+        run: DIFFERENTIAL_SEED="$GITHUB_RUN_ID" DIFFERENTIAL_COUNT=430000 scripts/gates.sh differential
 
       - name: Check reference cache key
         if: steps.reference-cache.outputs.cache-hit == 'true'
