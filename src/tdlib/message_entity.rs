@@ -5,6 +5,7 @@
 // (arseny30@gmail.com) 2014-2026. Distributed under the Boost Software License,
 // Version 1.0; see LICENSE-BOOST.
 
+use std::fmt;
 use std::mem;
 
 use crate::runtime::{Recorder, c_str_at, sort};
@@ -12,7 +13,10 @@ use crate::tdlib::cleaning::{clean_input_string, is_empty_string, replace_offend
 use crate::tdlib::custom_emoji_id::CustomEmojiId;
 use crate::tdlib::dialog_id::DialogId;
 use crate::tdlib::formatted_date::FormattedDate;
-use crate::tdlib::link_manager::{check_link, get_link_user_id};
+use crate::tdlib::link_manager::{
+    check_link, get_checked_link, get_link_custom_emoji_id, get_link_formatted_date,
+    get_link_user_id,
+};
 use crate::tdlib::td::Td;
 use crate::tdlib::td_api::{self, TextEntityType};
 use crate::tdlib::telegram_api;
@@ -20,6 +24,7 @@ use crate::tdlib::user_id::UserId;
 use crate::tdlib::user_manager::UserManager;
 use crate::tdutils::algorithm::{combine, remove_if};
 use crate::tdutils::status::{Result, Status};
+use crate::tdutils::strings::is_space;
 use crate::tdutils::utf8::{check_utf8, is_utf8_character_first_code_unit, utf8_utf16_length};
 
 // Ported from td/telegram/MessageEntity.h, MessageEntity::Type.
@@ -84,7 +89,7 @@ impl MessageEntity {
 
     // Ported from td/telegram/MessageEntity.h,
     // MessageEntity::MessageEntity(int32 offset, int32 length, UserId user_id).
-    fn with_user_id(offset: i32, length: i32, user_id: UserId) -> Self {
+    pub(crate) fn with_user_id(offset: i32, length: i32, user_id: UserId) -> Self {
         Self {
             user_id,
             ..Self::new(Type::MentionName, offset, length, Vec::new())
@@ -104,7 +109,7 @@ impl MessageEntity {
     // Ported from td/telegram/MessageEntity.h,
     // MessageEntity::MessageEntity(Type type, int32 offset, int32 length,
     //     CustomEmojiId custom_emoji_id).
-    fn with_custom_emoji_id(
+    pub(crate) fn with_custom_emoji_id(
         r#type: Type,
         offset: i32,
         length: i32,
@@ -119,7 +124,7 @@ impl MessageEntity {
     // Ported from td/telegram/MessageEntity.h,
     // MessageEntity::MessageEntity(Type type, int32 offset, int32 length,
     //     FormattedDate date).
-    fn with_date(r#type: Type, offset: i32, length: i32, date: FormattedDate) -> Self {
+    pub(crate) fn with_date(r#type: Type, offset: i32, length: i32, date: FormattedDate) -> Self {
         Self {
             date,
             ..Self::new(r#type, offset, length, Vec::new())
@@ -204,7 +209,44 @@ impl MessageEntity {
             .get(r#type as usize)
             .map_or(0, |&(_, priority)| priority)
     }
+}
 
+// Ported from td/telegram/MessageEntity.cpp,
+// operator<<(StringBuilder &string_builder,
+//     const MessageEntity::Type &message_entity_type).
+impl fmt::Display for Type {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Type::Mention => "Mention",
+            Type::Hashtag => "Hashtag",
+            Type::BotCommand => "BotCommand",
+            Type::Url => "Url",
+            Type::EmailAddress => "EmailAddress",
+            Type::Bold => "Bold",
+            Type::Italic => "Italic",
+            Type::Underline => "Underline",
+            Type::Strikethrough => "Strikethrough",
+            Type::BlockQuote => "BlockQuote",
+            Type::Code => "Code",
+            Type::Pre => "Pre",
+            Type::PreCode => "PreCode",
+            Type::TextUrl => "TextUrl",
+            Type::MentionName => "MentionName",
+            Type::Cashtag => "Cashtag",
+            Type::PhoneNumber => "PhoneNumber",
+            Type::BankCardNumber => "BankCardNumber",
+            Type::MediaTimestamp => "MediaTimestamp",
+            Type::Spoiler => "Spoiler",
+            Type::CustomEmoji => "CustomEmoji",
+            Type::ExpandableBlockQuote => "ExpandableBlockQuote",
+            Type::FormattedDate => "Date",
+            Type::TonAddress => "TonAddress",
+            Type::Size => "Impossible",
+        })
+    }
+}
+
+impl MessageEntity {
     // Ported from td/telegram/MessageEntity.cpp,
     // MessageEntity::get_text_entity_type_object().
     fn get_text_entity_type_object(
@@ -621,6 +663,662 @@ fn merge_entities(
     result.extend(new_it);
 
     result
+}
+
+// Ported from td/telegram/MessageEntity.cpp, parse_markdown().
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the port has no caller outside the tests yet")
+)]
+pub(crate) fn parse_markdown(
+    text: &mut Vec<u8>,
+    recorder: &mut Recorder,
+) -> Result<Vec<MessageEntity>> {
+    let mut result_size: usize = 0;
+    let mut entities = Vec::new();
+    let size = text.len();
+    let mut utf16_offset: i32 = 0;
+    let mut i: usize = 0;
+    while i < size {
+        'body: {
+            let c = c_str_at(text, i);
+            let next = c_str_at(text, i.wrapping_add(1));
+            if c == b'\\' && (next == b'_' || next == b'*' || next == b'`' || next == b'[') {
+                i = i.wrapping_add(1);
+                let escaped = c_str_at(text, i);
+                if let Some(slot) = text.get_mut(result_size) {
+                    *slot = escaped;
+                }
+                result_size = result_size.wrapping_add(1);
+                utf16_offset = utf16_offset.wrapping_add(1);
+                break 'body;
+            }
+            if c != b'_' && c != b'*' && c != b'`' && c != b'[' {
+                if is_utf8_character_first_code_unit(c) {
+                    // A character of four bytes takes a surrogate pair.
+                    utf16_offset = utf16_offset
+                        .wrapping_add(1)
+                        .wrapping_add(i32::from(c >= 0xf0));
+                }
+                if let Some(slot) = text.get_mut(result_size) {
+                    *slot = c;
+                }
+                result_size = result_size.wrapping_add(1);
+                break 'body;
+            }
+
+            let begin_pos = i;
+            let mut end_character = c;
+            let mut is_pre = false;
+            if c == b'[' {
+                end_character = b']';
+            }
+
+            i = i.wrapping_add(1);
+
+            let mut language = Vec::new();
+            if c == b'`' && c_str_at(text, i) == b'`' && c_str_at(text, i.wrapping_add(1)) == b'`' {
+                i = i.wrapping_add(2);
+                is_pre = true;
+                let mut language_end = i;
+                while !is_space(c_str_at(text, language_end))
+                    && c_str_at(text, language_end) != b'`'
+                {
+                    language_end = language_end.wrapping_add(1);
+                }
+                if i != language_end && language_end < size && c_str_at(text, language_end) != b'`'
+                {
+                    language = text.get(i..language_end).unwrap_or_default().to_vec();
+                    i = language_end;
+                }
+                let first = c_str_at(text, i);
+                if first == b'\n' || first == b'\r' {
+                    let second = c_str_at(text, i.wrapping_add(1));
+                    if (second == b'\n' || second == b'\r') && first != second {
+                        i = i.wrapping_add(2);
+                    } else {
+                        i = i.wrapping_add(1);
+                    }
+                }
+            }
+
+            let entity_offset = utf16_offset;
+            while i < size
+                && (c_str_at(text, i) != end_character
+                    || (is_pre
+                        && !(c_str_at(text, i.wrapping_add(1)) == b'`'
+                            && c_str_at(text, i.wrapping_add(2)) == b'`')))
+            {
+                let cur_ch = c_str_at(text, i);
+                if is_utf8_character_first_code_unit(cur_ch) {
+                    utf16_offset = utf16_offset
+                        .wrapping_add(1)
+                        .wrapping_add(i32::from(cur_ch >= 0xf0));
+                }
+                if let Some(slot) = text.get_mut(result_size) {
+                    *slot = cur_ch;
+                }
+                result_size = result_size.wrapping_add(1);
+                i = i.wrapping_add(1);
+            }
+            if i == size {
+                return Err(Status::error(
+                    400,
+                    format!("Can't find end of the entity starting at byte offset {begin_pos}"),
+                ));
+            }
+
+            if entity_offset != utf16_offset {
+                let entity_length = utf16_offset.wrapping_sub(entity_offset);
+                match c {
+                    b'_' => entities.push(MessageEntity::new(
+                        Type::Italic,
+                        entity_offset,
+                        entity_length,
+                        Vec::new(),
+                    )),
+                    b'*' => entities.push(MessageEntity::new(
+                        Type::Bold,
+                        entity_offset,
+                        entity_length,
+                        Vec::new(),
+                    )),
+                    b'[' => {
+                        let mut url;
+                        if c_str_at(text, i.wrapping_add(1)) != b'(' {
+                            // The parse has already written over these bytes,
+                            // so the URL shifts by each byte of markup before
+                            // it, as on the pinned server.
+                            url = text
+                                .get(begin_pos.wrapping_add(1)..i)
+                                .unwrap_or_default()
+                                .to_vec();
+                        } else {
+                            i = i.wrapping_add(2);
+                            url = Vec::new();
+                            while i < size && c_str_at(text, i) != b')' {
+                                url.push(c_str_at(text, i));
+                                i = i.wrapping_add(1);
+                            }
+                        }
+                        let user_id = get_link_user_id(&url);
+                        if user_id.is_valid() {
+                            entities.push(MessageEntity::with_user_id(
+                                entity_offset,
+                                entity_length,
+                                user_id,
+                            ));
+                        } else {
+                            url = get_checked_link(&url, false, false, recorder);
+                            if !url.is_empty() {
+                                entities.push(MessageEntity::new(
+                                    Type::TextUrl,
+                                    entity_offset,
+                                    entity_length,
+                                    url,
+                                ));
+                            }
+                        }
+                    }
+                    b'`' => {
+                        if is_pre {
+                            if language.is_empty() {
+                                entities.push(MessageEntity::new(
+                                    Type::Pre,
+                                    entity_offset,
+                                    entity_length,
+                                    Vec::new(),
+                                ));
+                            } else {
+                                entities.push(MessageEntity::new(
+                                    Type::PreCode,
+                                    entity_offset,
+                                    entity_length,
+                                    language,
+                                ));
+                            }
+                        } else {
+                            entities.push(MessageEntity::new(
+                                Type::Code,
+                                entity_offset,
+                                entity_length,
+                                Vec::new(),
+                            ));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if is_pre {
+                i = i.wrapping_add(2);
+            }
+        }
+        i = i.wrapping_add(1);
+    }
+    text.truncate(result_size);
+    Ok(entities)
+}
+
+// Ported from td/telegram/MessageEntity.cpp, parse_markdown_v2().
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the port has no caller outside the tests yet")
+)]
+pub(crate) fn parse_markdown_v2(
+    text: &mut Vec<u8>,
+    recorder: &mut Recorder,
+) -> Result<Vec<MessageEntity>> {
+    // Ported from td/telegram/MessageEntity.cpp,
+    // EntityInfo in parse_markdown_v2().
+    struct EntityInfo {
+        r#type: Type,
+        argument: Vec<u8>,
+        entity_offset: i32,
+        entity_byte_offset: usize,
+        entity_begin_pos: usize,
+    }
+
+    let reserved = |c: u8| {
+        Status::error(
+            400,
+            [
+                b"Character '".as_slice(),
+                &[c],
+                b"' is reserved and must be escaped with the preceding '\\'",
+            ]
+            .concat(),
+        )
+    };
+    let cannot_find_end = |info: &EntityInfo| {
+        Status::error(
+            400,
+            format!(
+                "Can't find end of {} entity at byte offset {}",
+                info.r#type, info.entity_byte_offset
+            ),
+        )
+    };
+
+    let mut result_size: usize = 0;
+    let mut entities = Vec::new();
+    let mut utf16_offset: i32 = 0;
+
+    let mut nested_entities: Vec<EntityInfo> = Vec::new();
+
+    let mut have_blockquote = false;
+    let mut can_start_blockquote = true;
+    let mut i: usize = 0;
+    while i < text.len() {
+        'body: {
+            let c = c_str_at(text, i);
+            let next = c_str_at(text, i.wrapping_add(1));
+            if c == b'\\' && next > 0 && next <= 126 {
+                i = i.wrapping_add(1);
+                utf16_offset = utf16_offset.wrapping_add(1);
+                let escaped = c_str_at(text, i);
+                if let Some(slot) = text.get_mut(result_size) {
+                    *slot = escaped;
+                }
+                result_size = result_size.wrapping_add(1);
+                if escaped != b'\r' {
+                    can_start_blockquote = escaped == b'\n';
+                }
+                break 'body;
+            }
+
+            let mut reserved_characters: &[u8] = b"_*[]()~`>#+-=|{}.!\n";
+            if let Some(back) = nested_entities.last() {
+                match back.r#type {
+                    Type::Code | Type::Pre | Type::PreCode => reserved_characters = b"`",
+                    Type::Mention
+                    | Type::Hashtag
+                    | Type::BotCommand
+                    | Type::Url
+                    | Type::EmailAddress
+                    | Type::Bold
+                    | Type::Italic
+                    | Type::TextUrl
+                    | Type::MentionName
+                    | Type::Cashtag
+                    | Type::PhoneNumber
+                    | Type::Underline
+                    | Type::Strikethrough
+                    | Type::BlockQuote
+                    | Type::BankCardNumber
+                    | Type::MediaTimestamp
+                    | Type::Spoiler
+                    | Type::CustomEmoji
+                    | Type::ExpandableBlockQuote
+                    | Type::FormattedDate
+                    | Type::TonAddress
+                    | Type::Size => {}
+                }
+            }
+
+            if !reserved_characters.contains(&c) {
+                if is_utf8_character_first_code_unit(c) {
+                    // A character of four bytes takes a surrogate pair.
+                    utf16_offset = utf16_offset
+                        .wrapping_add(1)
+                        .wrapping_add(i32::from(c >= 0xf0));
+                    if c != b'\r' {
+                        can_start_blockquote = false;
+                    }
+                }
+                if let Some(slot) = text.get_mut(result_size) {
+                    *slot = c;
+                }
+                result_size = result_size.wrapping_add(1);
+                break 'body;
+            }
+
+            let is_end_of_an_entity = match nested_entities.last() {
+                None => false,
+                Some(_)
+                    if have_blockquote
+                        && c == b'\n'
+                        && (i.wrapping_add(1) == text.len() || next != b'>') =>
+                {
+                    true
+                }
+                Some(back) => match back.r#type {
+                    Type::Bold => c == b'*',
+                    Type::Italic => c == b'_' && next != b'_',
+                    Type::Code => c == b'`',
+                    Type::Pre | Type::PreCode => {
+                        c == b'`' && next == b'`' && c_str_at(text, i.wrapping_add(2)) == b'`'
+                    }
+                    Type::TextUrl => c == b']',
+                    Type::Underline => c == b'_' && next == b'_',
+                    Type::Strikethrough => c == b'~',
+                    Type::Spoiler => c == b'|' && next == b'|',
+                    Type::CustomEmoji => c == b']',
+                    Type::BlockQuote => false,
+                    Type::Mention
+                    | Type::Hashtag
+                    | Type::BotCommand
+                    | Type::Url
+                    | Type::EmailAddress
+                    | Type::MentionName
+                    | Type::Cashtag
+                    | Type::PhoneNumber
+                    | Type::BankCardNumber
+                    | Type::MediaTimestamp
+                    | Type::ExpandableBlockQuote
+                    | Type::FormattedDate
+                    | Type::TonAddress
+                    | Type::Size => false,
+                },
+            };
+            if !is_end_of_an_entity {
+                let mut argument = Vec::new();
+                let entity_byte_offset = i;
+                let r#type = match c {
+                    b'_' => {
+                        if next == b'_' {
+                            i = i.wrapping_add(1);
+                            Type::Underline
+                        } else {
+                            Type::Italic
+                        }
+                    }
+                    b'*' => Type::Bold,
+                    b'~' => Type::Strikethrough,
+                    b'|' if next == b'|' => {
+                        i = i.wrapping_add(1);
+                        Type::Spoiler
+                    }
+                    b'[' => Type::TextUrl,
+                    b'`' => {
+                        if next == b'`' && c_str_at(text, i.wrapping_add(2)) == b'`' {
+                            i = i.wrapping_add(3);
+                            let mut r#type = Type::Pre;
+                            let mut language_end = i;
+                            while !is_space(c_str_at(text, language_end))
+                                && c_str_at(text, language_end) != b'`'
+                            {
+                                language_end = language_end.wrapping_add(1);
+                            }
+                            if i != language_end
+                                && language_end < text.len()
+                                && c_str_at(text, language_end) != b'`'
+                            {
+                                r#type = Type::PreCode;
+                                argument = text.get(i..language_end).unwrap_or_default().to_vec();
+                                i = language_end;
+                            }
+                            let first = c_str_at(text, i);
+                            if first == b'\n' || first == b'\r' {
+                                let second = c_str_at(text, i.wrapping_add(1));
+                                if (second == b'\n' || second == b'\r') && first != second {
+                                    i = i.wrapping_add(2);
+                                } else {
+                                    i = i.wrapping_add(1);
+                                }
+                            }
+
+                            i = i.wrapping_sub(1);
+                            r#type
+                        } else {
+                            Type::Code
+                        }
+                    }
+                    b'!' if next == b'[' => {
+                        i = i.wrapping_add(1);
+                        Type::CustomEmoji
+                    }
+                    b'\n' => {
+                        utf16_offset = utf16_offset.wrapping_add(1);
+                        if let Some(slot) = text.get_mut(result_size) {
+                            *slot = b'\n';
+                        }
+                        result_size = result_size.wrapping_add(1);
+                        can_start_blockquote = true;
+                        Type::Size
+                    }
+                    b'>' if can_start_blockquote => {
+                        if have_blockquote {
+                            Type::Size
+                        } else {
+                            have_blockquote = true;
+                            Type::BlockQuote
+                        }
+                    }
+                    _ => return Err(reserved(c)),
+                };
+                if r#type == Type::Size {
+                    break 'body;
+                }
+                nested_entities.push(EntityInfo {
+                    r#type,
+                    argument,
+                    entity_offset: utf16_offset,
+                    entity_byte_offset,
+                    entity_begin_pos: result_size,
+                });
+            } else {
+                let Some(back) = nested_entities.last() else {
+                    break 'body;
+                };
+                let mut r#type = back.r#type;
+                if c == b'\n' && r#type != Type::BlockQuote {
+                    if r#type != Type::Spoiler
+                        || !(back.entity_byte_offset == i.wrapping_sub(2)
+                            || (back.entity_byte_offset == i.wrapping_sub(3)
+                                && result_size != 0
+                                && c_str_at(text, result_size.wrapping_sub(1)) == b'\r'))
+                    {
+                        return Err(cannot_find_end(back));
+                    }
+                    nested_entities.pop();
+                    let Some(back) = nested_entities.last() else {
+                        break 'body;
+                    };
+                    r#type = back.r#type;
+                    if r#type != Type::BlockQuote {
+                        return Err(cannot_find_end(back));
+                    }
+                    r#type = Type::ExpandableBlockQuote;
+                }
+                let Some(back) = nested_entities.last_mut() else {
+                    break 'body;
+                };
+                let mut argument = mem::take(&mut back.argument);
+                let entity_offset = back.entity_offset;
+                let entity_begin_pos = back.entity_begin_pos;
+                let mut user_id = UserId::default();
+                let mut custom_emoji_id = CustomEmojiId::default();
+                let mut skip_entity = utf16_offset == entity_offset;
+                let mut date = FormattedDate::default();
+                match r#type {
+                    Type::Bold | Type::Italic | Type::Code | Type::Strikethrough => {}
+                    Type::Underline | Type::Spoiler => {
+                        i = i.wrapping_add(1);
+                    }
+                    Type::Pre | Type::PreCode => {
+                        i = i.wrapping_add(2);
+                    }
+                    Type::TextUrl => {
+                        let mut url;
+                        if next != b'(' {
+                            // Each link that takes its text copies it here,
+                            // and links nest without limit, so the work grows
+                            // with their depth times the text's length,
+                            // quadratic under the server's 32,768-byte cap.
+                            url = text
+                                .get(entity_begin_pos..result_size)
+                                .unwrap_or_default()
+                                .to_vec();
+                        } else {
+                            i = i.wrapping_add(2);
+                            let url_begin_pos = i;
+                            url = Vec::new();
+                            while i < text.len() && c_str_at(text, i) != b')' {
+                                let after = c_str_at(text, i.wrapping_add(1));
+                                if c_str_at(text, i) == b'\\' && after > 0 && after <= 126 {
+                                    url.push(after);
+                                    i = i.wrapping_add(2);
+                                    continue;
+                                }
+                                url.push(c_str_at(text, i));
+                                i = i.wrapping_add(1);
+                            }
+                            if c_str_at(text, i) != b')' {
+                                return Err(Status::error(
+                                    400,
+                                    format!(
+                                        "Can't find end of a URL at byte offset {url_begin_pos}"
+                                    ),
+                                ));
+                            }
+                        }
+                        user_id = get_link_user_id(&url);
+                        if !user_id.is_valid() {
+                            url = get_checked_link(&url, false, false, recorder);
+                            if url.is_empty() {
+                                skip_entity = true;
+                            } else {
+                                argument = url;
+                            }
+                        }
+                    }
+                    Type::CustomEmoji => {
+                        if next != b'(' {
+                            return Err(Status::error(
+                                400,
+                                "The entity must contain a tg://emoji or tg://time URL",
+                            ));
+                        }
+                        i = i.wrapping_add(2);
+                        let mut url = Vec::new();
+                        let url_begin_pos = i;
+                        while i < text.len() && c_str_at(text, i) != b')' {
+                            let after = c_str_at(text, i.wrapping_add(1));
+                            if c_str_at(text, i) == b'\\' && after > 0 && after <= 126 {
+                                url.push(after);
+                                i = i.wrapping_add(2);
+                                continue;
+                            }
+                            url.push(c_str_at(text, i));
+                            i = i.wrapping_add(1);
+                        }
+                        if c_str_at(text, i) != b')' {
+                            return Err(Status::error(
+                                400,
+                                format!("Can't find end of a URL at byte offset {url_begin_pos}"),
+                            ));
+                        }
+                        match get_link_custom_emoji_id(&url) {
+                            Ok(id) => custom_emoji_id = id,
+                            Err(_) => match get_link_formatted_date(&url) {
+                                Ok(formatted_date) => {
+                                    date = formatted_date;
+                                    r#type = Type::FormattedDate;
+                                }
+                                Err(_) => {
+                                    return Err(Status::error(
+                                        400,
+                                        "Invalid tg://emoji or tg://time URL specified",
+                                    ));
+                                }
+                            },
+                        }
+                    }
+                    Type::BlockQuote | Type::ExpandableBlockQuote => {
+                        have_blockquote = false;
+                        let current = c_str_at(text, i);
+                        if let Some(slot) = text.get_mut(result_size) {
+                            *slot = current;
+                        }
+                        result_size = result_size.wrapping_add(1);
+                        can_start_blockquote = true;
+                        utf16_offset = utf16_offset.wrapping_add(1);
+                        skip_entity = false;
+                    }
+                    Type::Mention
+                    | Type::Hashtag
+                    | Type::BotCommand
+                    | Type::Url
+                    | Type::EmailAddress
+                    | Type::MentionName
+                    | Type::Cashtag
+                    | Type::PhoneNumber
+                    | Type::BankCardNumber
+                    | Type::MediaTimestamp
+                    | Type::FormattedDate
+                    | Type::TonAddress
+                    | Type::Size => {}
+                }
+
+                if !skip_entity {
+                    let entity_length = utf16_offset.wrapping_sub(entity_offset);
+                    if user_id.is_valid() {
+                        entities.push(MessageEntity::with_user_id(
+                            entity_offset,
+                            entity_length,
+                            user_id,
+                        ));
+                    } else if custom_emoji_id.is_valid() {
+                        entities.push(MessageEntity::with_custom_emoji_id(
+                            r#type,
+                            entity_offset,
+                            entity_length,
+                            custom_emoji_id,
+                        ));
+                    } else if date.is_valid() {
+                        entities.push(MessageEntity::with_date(
+                            r#type,
+                            entity_offset,
+                            entity_length,
+                            date,
+                        ));
+                    } else {
+                        entities.push(MessageEntity::new(
+                            r#type,
+                            entity_offset,
+                            entity_length,
+                            argument,
+                        ));
+                    }
+                }
+                nested_entities.pop();
+            }
+        }
+        i = i.wrapping_add(1);
+    }
+    if have_blockquote {
+        let mut r#type = Type::BlockQuote;
+        if nested_entities.last().is_some_and(|back| {
+            back.r#type == Type::Spoiler && back.entity_byte_offset == text.len().wrapping_sub(2)
+        }) {
+            nested_entities.pop();
+            r#type = Type::ExpandableBlockQuote;
+        }
+        if let Some(back) = nested_entities
+            .last()
+            .filter(|back| back.r#type == Type::BlockQuote)
+        {
+            let entity_offset = back.entity_offset;
+            let entity_length = utf16_offset.wrapping_sub(entity_offset);
+            if entity_length != 0 {
+                entities.push(MessageEntity::new(
+                    r#type,
+                    entity_offset,
+                    entity_length,
+                    Vec::new(),
+                ));
+            }
+            nested_entities.pop();
+        }
+    }
+    if let Some(back) = nested_entities.last() {
+        return Err(cannot_find_end(back));
+    }
+
+    sort_entities(&mut entities, recorder);
+
+    text.truncate(result_size);
+    Ok(entities)
 }
 
 // Ported from td/telegram/MessageEntity.cpp,
