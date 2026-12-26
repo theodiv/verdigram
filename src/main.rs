@@ -66,12 +66,18 @@ fn run(task: Task) -> Exit {
         Task::Check {
             method,
             input,
+            parse_mode,
             entities,
-        } => check_field(method, &input, entities),
+        } => check_field(method, &input, &parse_mode, entities),
     }
 }
 
-fn check_field(method: Method, input: &Input, entities: Option<Entities>) -> Exit {
+fn check_field(
+    method: Method,
+    input: &Input,
+    parse_mode: &[u8],
+    entities: Option<Entities>,
+) -> Exit {
     let field = match read(input, FIELD_READ_LIMIT) {
         Ok(field) => field,
         Err(exit) => return exit,
@@ -81,7 +87,11 @@ fn check_field(method: Method, input: &Input, entities: Option<Entities>) -> Exi
         Err(exit) => return exit,
     };
 
-    let verdict = check(&Request::new(method, &field).entities(&entities));
+    let verdict = check(
+        &Request::new(method, &field)
+            .parse_mode(parse_mode)
+            .entities(&entities),
+    );
     match (write_line(&verdict_line(&verdict)), verdict) {
         (Exit::Ok, Verdict::Refused(_)) => Exit::Refused,
         (exit, Verdict::Accepted(_) | Verdict::Refused(_)) => exit,

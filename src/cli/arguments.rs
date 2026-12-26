@@ -10,7 +10,8 @@ const ABOUT: &str = concat!(env!("CARGO_PKG_DESCRIPTION"), ".");
 
 const USAGE: &str = concat!(
     env!("CARGO_BIN_NAME"),
-    " --method <NAME> [--entities <JSON> | --entities-file <PATH>] [PATH]\n       ",
+    " --method <NAME> [--parse-mode <MODE>]",
+    " [--entities <JSON> | --entities-file <PATH>] [PATH]\n       ",
     env!("CARGO_BIN_NAME"),
     " --pin"
 );
@@ -23,6 +24,7 @@ const QUOTED_CHARACTERS: usize = 32;
 
 const PATH: &str = "PATH";
 const METHOD: &str = "method";
+const PARSE_MODE: &str = "parse-mode";
 const ENTITIES: &str = "entities";
 const ENTITIES_FILE: &str = "entities-file";
 const PIN: &str = "pin";
@@ -38,6 +40,7 @@ pub(crate) enum Task {
     Check {
         method: Method,
         input: Input,
+        parse_mode: Vec<u8>,
         entities: Option<Entities>,
     },
 }
@@ -94,6 +97,9 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Task, Er
     }
 
     let input = one::<PathBuf>(&matches, PATH)?.map_or(Input::Stdin, Input::at);
+    let parse_mode = one::<OsString>(&matches, PARSE_MODE)?
+        .map(OsString::into_encoded_bytes)
+        .unwrap_or_default();
     let entities = match (
         one::<OsString>(&matches, ENTITIES)?,
         one::<PathBuf>(&matches, ENTITIES_FILE)?,
@@ -123,6 +129,7 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Task, Er
         Some(method) => Ok(Task::Check {
             method,
             input,
+            parse_mode,
             entities,
         }),
         None => Err(Error::Definition(format!("cannot read {}", named(METHOD)))),
@@ -183,6 +190,13 @@ fn command() -> Command {
                 .value_parser(|name: &str| name.parse::<Method>())
                 .required_unless_present_any([PIN, HELP, VERSION])
                 .help("The Bot API method whose field to check, such as sendMessage"),
+        )
+        .arg(
+            Arg::new(PARSE_MODE)
+                .long(PARSE_MODE)
+                .value_name("MODE")
+                .value_parser(clap::value_parser!(OsString))
+                .help("The field's parse mode: HTML, MarkdownV2, or Markdown"),
         )
         .arg(
             Arg::new(ENTITIES)
