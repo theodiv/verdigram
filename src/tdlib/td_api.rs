@@ -5,6 +5,13 @@
 // (arseny30@gmail.com) 2014-2026. Distributed under the Boost Software License,
 // Version 1.0; see LICENSE-BOOST.
 
+// Ported from td/generate/scheme/td_api.tl, error.
+#[cfg_attr(test, derive(Debug, PartialEq))]
+pub(crate) struct Error {
+    pub(crate) code: i32,
+    pub(crate) message: Vec<u8>,
+}
+
 // Ported from td/generate/scheme/td_api.tl, textEntity.
 #[cfg_attr(test, derive(Debug, PartialEq))]
 pub(crate) struct TextEntity {
@@ -106,4 +113,16 @@ pub(crate) enum TextEntityType {
 // inputMessageText alone, without the link preview options and clear_draft.
 pub(crate) enum InputMessageContent {
     InputMessageText { text: Option<FormattedText> },
+}
+
+// Ported from td/generate/scheme/td_api.tl, TextParseMode.
+pub(crate) enum TextParseMode {
+    TextParseModeMarkdown { version: i32 },
+    TextParseModeHtml,
+}
+
+// Ported from td/generate/scheme/td_api.tl, parseTextEntities.
+pub(crate) struct ParseTextEntities {
+    pub(crate) text: Vec<u8>,
+    pub(crate) parse_mode: Option<TextParseMode>,
 }

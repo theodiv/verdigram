@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::runtime::Event;
+
 fn read(text: &[u8], entities: &str) -> Result<Vec<Option<td_api::TextEntity>>> {
     let query = Query {
         args: vec![
@@ -8,7 +10,7 @@ fn read(text: &[u8], entities: &str) -> Result<Vec<Option<td_api::TextEntity>>> 
         ],
     };
     let td_api::InputMessageContent::InputMessageText { text } =
-        process_send_message_query(&query)?;
+        process_send_message_query(&query, &mut Recorder::default())?;
     Ok(text.expect("a formatted text").entities)
 }
 
@@ -235,4 +237,138 @@ fn offsets_and_lengths_reach_tdlib_as_the_bot_gives_them() {
             "{case}"
         );
     }
+}
+
+fn read_parsed(
+    text: &[u8],
+    parse_mode: &[u8],
+    entities: &str,
+) -> (Result<td_api::FormattedText>, Recorder) {
+    let query = Query {
+        args: vec![
+            (b"text".as_slice(), text),
+            (b"parse_mode".as_slice(), parse_mode),
+            (b"entities".as_slice(), entities.as_bytes()),
+        ],
+    };
+    let mut recorder = Recorder::default();
+    let read = process_send_message_query(&query, &mut recorder).map(
+        |td_api::InputMessageContent::InputMessageText { text }| text.expect("a formatted text"),
+    );
+    (read, recorder)
+}
+
+fn bold_a() -> td_api::FormattedText {
+    td_api::FormattedText {
+        text: b"a".to_vec(),
+        entities: vec![entity(0, 1, TextEntityType::TextEntityTypeBold)],
+    }
+}
+
+#[test]
+fn a_parse_mode_is_read_in_any_case_of_its_name() {
+    let cases: &[(&str, &[u8])] = &[
+        ("HTML", b"<b>a</b>"),
+        ("html", b"<b>a</b>"),
+        ("MarkdownV2", b"*a*"),
+        ("markdownv2", b"*a*"),
+        ("Markdown", b"*a*"),
+        ("MARKDOWN", b"*a*"),
+    ];
+    for (parse_mode, text) in cases {
+        let (read, _) = read_parsed(text, parse_mode.as_bytes(), "");
+        let formatted_text = read.unwrap_or_else(|err| panic!("{parse_mode}: {err:?}"));
+        assert_eq!(formatted_text, bold_a(), "{parse_mode}");
+    }
+}
+
+#[test]
+fn markdown_reads_markdown_and_markdownv2_reads_markdownv2() {
+    let (read, _) = read_parsed(b"a.b", b"markdown", "");
+    assert_eq!(read.expect("Markdown").text, b"a.b");
+
+    let (read, _) = read_parsed(b"a.b", b"markdownv2", "");
+    let err = read.expect_err("MarkdownV2");
+    assert_eq!(
+        (err.code(), err.message()),
+        (
+            400,
+            b"Can't parse entities: Character '.' is reserved and must be escaped with the \
+              preceding '\\'"
+                .as_slice()
+        )
+    );
+}
+
+#[test]
+fn an_empty_parse_mode_or_none_reads_the_entities() {
+    for parse_mode in ["", "none", "NONE"] {
+        let (read, _) = read_parsed(
+            b"*a*",
+            parse_mode.as_bytes(),
+            r#"[{"type":"italic","offset":0,"length":3}]"#,
+        );
+        assert_eq!(
+            read.unwrap_or_else(|err| panic!("{parse_mode:?}: {err:?}")),
+            td_api::FormattedText {
+                text: b"*a*".to_vec(),
+                entities: vec![entity(0, 3, TextEntityType::TextEntityTypeItalic)],
+            },
+            "{parse_mode:?}"
+        );
+    }
+}
+
+#[test]
+fn a_parse_mode_ignores_the_entities() {
+    let (read, _) = read_parsed(
+        b"<b>a</b>",
+        b"HTML",
+        r#"[{"type":"italic","offset":0,"length":1}]"#,
+    );
+    assert_eq!(read.expect("HTML"), bold_a());
+}
+
+#[test]
+fn an_unknown_parse_mode_is_refused_after_the_texts_cap() {
+    let cases: &[(&str, Vec<u8>, &[u8])] = &[
+        (
+            "a text at the cap",
+            vec![b'a'; 32_768],
+            b"Unsupported parse_mode",
+        ),
+        (
+            "a text past the cap",
+            vec![b'a'; 32_769],
+            b"Text is too long",
+        ),
+    ];
+    for (case, text, message) in cases {
+        let (read, _) = read_parsed(text, b"markdownv3", "");
+        let err = read.expect_err(case);
+        assert_eq!((err.code(), err.message()), (400, *message), "{case}");
+    }
+}
+
+#[test]
+fn a_parse_mode_passes_on_tdlibs_refusal_of_a_text_that_is_not_utf8() {
+    let (read, _) = read_parsed(b"a\xff", b"HTML", "");
+    let err = read.expect_err("a text that is not UTF-8");
+    assert_eq!(
+        (err.code(), err.message()),
+        (400, b"Text must be encoded in UTF-8".as_slice())
+    );
+}
+
+#[test]
+fn a_parse_mode_keeps_each_carriage_return_of_the_text() {
+    let (read, _) = read_parsed(b"a\rb\r\n", b"HTML", "");
+    assert_eq!(read.expect("HTML").text, b"a\rb\r\n");
+}
+
+#[test]
+fn a_parse_mode_raises_the_parses_events_into_the_recorder() {
+    let (read, recorder) = read_parsed(b"<a href=\"http://[::1%lo0]/\">a</a>", b"HTML", "");
+    assert_eq!(read.expect("HTML").text, b"a");
+    assert!(recorder.events() == [Event::Ipv6Host]);
 }

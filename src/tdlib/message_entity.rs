@@ -315,7 +315,7 @@ impl MessageEntity {
 }
 
 // Ported from td/telegram/MessageEntity.cpp, get_text_entities_object().
-fn get_text_entities_object(
+pub(crate) fn get_text_entities_object(
     user_manager: Option<&UserManager>,
     entities: &[MessageEntity],
     skip_bot_commands: bool,
@@ -671,10 +671,6 @@ fn merge_entities(
 }
 
 // Ported from td/telegram/MessageEntity.cpp, parse_markdown().
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the port has no caller outside the tests yet")
-)]
 pub(crate) fn parse_markdown(
     text: &mut Vec<u8>,
     recorder: &mut Recorder,
@@ -865,10 +861,6 @@ pub(crate) fn parse_markdown(
 }
 
 // Ported from td/telegram/MessageEntity.cpp, parse_markdown_v2().
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the port has no caller outside the tests yet")
-)]
 pub(crate) fn parse_markdown_v2(
     text: &mut Vec<u8>,
     recorder: &mut Recorder,
@@ -1381,10 +1373,6 @@ fn decode_html_entity(text: &[u8], pos: &mut usize) -> u32 {
 }
 
 // Ported from td/telegram/MessageEntity.cpp, parse_html().
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the port has no caller outside the tests yet")
-)]
 pub(crate) fn parse_html(
     text: &mut Vec<u8>,
     recorder: &mut Recorder,

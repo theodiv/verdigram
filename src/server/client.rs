@@ -5,11 +5,15 @@
 // (arseny30@gmail.com) 2014-2026. Distributed under the Boost Software License,
 // Version 1.0; see LICENSE-BOOST.
 
+use crate::runtime::Recorder;
 use crate::server::query::{JsonQueryError, Query, fail_query};
-use crate::tdlib::td_api::{self, DateTimeFormattingType, DateTimePartPrecision, TextEntityType};
+use crate::tdlib::synchronous_requests::do_request;
+use crate::tdlib::td_api::{
+    self, DateTimeFormattingType, DateTimePartPrecision, TextEntityType, TextParseMode,
+};
 use crate::tdutils::json_builder::{JsonObject, JsonValue, JsonValueType, json_decode};
 use crate::tdutils::status::{Result, Status};
-use crate::tdutils::strings::{begins_with, is_digit, to_lower};
+use crate::tdutils::strings::{begins_with, is_digit, to_lower, to_lower_inplace};
 
 // Ported from telegram-bot-api/Client.cpp,
 // Client::fail_query_with_error(PromisedQueryPtr query, int32 error_code,
@@ -326,11 +330,47 @@ fn get_text_entity(value: JsonValue) -> Result<Option<td_api::TextEntity>> {
     }))
 }
 
-// Ported from telegram-bot-api/Client.cpp, Client::get_formatted_text(),
-// without its parse modes.
-fn get_formatted_text(text: Vec<u8>, input_entities: JsonValue) -> Result<td_api::FormattedText> {
+// Ported from telegram-bot-api/Client.cpp, Client::get_formatted_text().
+fn get_formatted_text(
+    text: Vec<u8>,
+    mut parse_mode: Vec<u8>,
+    input_entities: JsonValue,
+    recorder: &mut Recorder,
+) -> Result<td_api::FormattedText> {
     if text.len() > 1 << 15 {
         return Err(Status::error(400, "Text is too long"));
+    }
+
+    to_lower_inplace(&mut parse_mode);
+    if !text.is_empty() && !parse_mode.is_empty() && parse_mode != b"none" {
+        let text_parse_mode = if parse_mode == b"markdown" {
+            TextParseMode::TextParseModeMarkdown { version: 1 }
+        } else if parse_mode == b"markdownv2" {
+            TextParseMode::TextParseModeMarkdown { version: 2 }
+        } else if parse_mode == b"html" {
+            TextParseMode::TextParseModeHtml
+        } else {
+            return Err(Status::error(400, "Unsupported parse_mode"));
+        };
+
+        // The server's execute() reaches the request through TDLib's static
+        // request, which passes it and its answer on unchanged
+        // (telegram-bot-api/Client.cpp, Client::execute();
+        // td/telegram/ClientActor.cpp, ClientActor::execute();
+        // td/telegram/Td.cpp, Td::static_request();
+        // td/telegram/SynchronousRequests.cpp,
+        // SynchronousRequests::run_request()).
+        let parsed_text = do_request(
+            td_api::ParseTextEntities {
+                text,
+                parse_mode: Some(text_parse_mode),
+            },
+            recorder,
+        );
+        return match parsed_text {
+            Err(error) => Err(Status::error(error.code, error.message)),
+            Ok(formatted_text) => Ok(formatted_text),
+        };
     }
 
     let mut entities = Vec::new();
@@ -357,27 +397,34 @@ fn get_formatted_text(text: Vec<u8>, input_entities: JsonValue) -> Result<td_api
 }
 
 // Ported from telegram-bot-api/Client.cpp,
-// Client::get_input_message_text(const Query *query), without its link
-// preview options and its parse mode.
-fn get_input_message_text(query: &Query<'_>) -> Result<td_api::InputMessageContent> {
+// Client::get_input_message_text(const Query *query), without its link preview
+// options.
+fn get_input_message_text(
+    query: &Query<'_>,
+    recorder: &mut Recorder,
+) -> Result<td_api::InputMessageContent> {
     get_input_message_text_from_text(
         query.arg(b"text").to_vec(),
+        query.arg(b"parse_mode").to_vec(),
         get_input_entities(query, b"entities"),
+        recorder,
     )
 }
 
 // Ported from telegram-bot-api/Client.cpp,
 // Client::get_input_message_text(td::string text), without its link preview
-// options and its parse mode.
+// options.
 fn get_input_message_text_from_text(
     text: Vec<u8>,
+    parse_mode: Vec<u8>,
     input_entities: JsonValue,
+    recorder: &mut Recorder,
 ) -> Result<td_api::InputMessageContent> {
     if text.is_empty() {
         return Err(Status::error(400, "Message text is empty"));
     }
 
-    let formatted_text = get_formatted_text(text, input_entities)?;
+    let formatted_text = get_formatted_text(text, parse_mode, input_entities, recorder)?;
 
     Ok(td_api::InputMessageContent::InputMessageText {
         text: Some(formatted_text),
@@ -387,8 +434,11 @@ fn get_input_message_text_from_text(
 // Ported from telegram-bot-api/Client.cpp,
 // Client::process_send_message_query(), without its flood limit, up to its
 // field.
-pub(crate) fn process_send_message_query(query: &Query<'_>) -> Result<td_api::InputMessageContent> {
-    get_input_message_text(query)
+pub(crate) fn process_send_message_query(
+    query: &Query<'_>,
+    recorder: &mut Recorder,
+) -> Result<td_api::InputMessageContent> {
+    get_input_message_text(query, recorder)
 }
 
 // Ported from telegram-bot-api/Client.cpp, Client::get_date_time_format().
