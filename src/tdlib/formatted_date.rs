@@ -131,6 +131,33 @@ impl FormattedDate {
     }
 
     // Ported from td/telegram/FormattedDate.cpp,
+    // FormattedDate::get_formatted_date(int32 date, const string &date_format).
+    pub(crate) fn get_formatted_date_from_format(date: i32, date_format: &[u8]) -> Result<Self> {
+        let date_flags = Self::get_date_flags(date_format)?;
+        Ok(Self { date, date_flags })
+    }
+
+    // Ported from td/telegram/FormattedDate.cpp,
+    // FormattedDate::get_date_flags().
+    fn get_date_flags(date_format: &[u8]) -> Result<i32> {
+        if date_format == b"r" || date_format == b"R" {
+            return Ok(DateFlags::Relative as i32);
+        }
+        let mut date_flags = 0;
+        for &c in date_format {
+            match c {
+                b't' => date_flags |= DateFlags::ShortTime as i32,
+                b'T' => date_flags |= DateFlags::LongTime as i32,
+                b'd' => date_flags |= DateFlags::ShortDate as i32,
+                b'D' => date_flags |= DateFlags::LongDate as i32,
+                b'w' | b'W' => date_flags |= DateFlags::DayOfWeek as i32,
+                _ => return Err(Status::error(400, "Invalid date format used")),
+            }
+        }
+        Ok(date_flags)
+    }
+
+    // Ported from td/telegram/FormattedDate.cpp,
     // FormattedDate::get_date_time_formatting_type_object().
     pub(crate) fn get_date_time_formatting_type_object(&self) -> Option<DateTimeFormattingType> {
         if self.date_flags == 0 {

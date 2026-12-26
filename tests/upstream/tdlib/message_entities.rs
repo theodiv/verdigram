@@ -6,7 +6,9 @@
 // Version 1.0; see LICENSE-BOOST.
 
 use crate::runtime::{Recorder, sort};
-use crate::tdlib::message_entity::{MessageEntity, Type, fix_formatted_text};
+use crate::tdlib::custom_emoji_id::CustomEmojiId;
+use crate::tdlib::formatted_date::FormattedDate;
+use crate::tdlib::message_entity::{MessageEntity, Type, fix_formatted_text, parse_markdown_v2};
 use crate::tdlib::user_id::UserId;
 use crate::tdutils::utf8::{utf8_utf16_length, utf8_utf16_substr};
 
@@ -1051,4 +1053,613 @@ fn message_entities_fix_formatted_text() {
         false,
         true,
     );
+}
+
+// Ported from test/message_entities.cpp,
+// check_parse_markdown(td::string text, const td::string &result).
+fn check_parse_markdown(
+    text: impl AsRef<[u8]>,
+    result: impl AsRef<[u8]>,
+    entities: &[MessageEntity],
+) {
+    let shown = String::from_utf8_lossy(text.as_ref()).into_owned();
+    let mut text = text.as_ref().to_vec();
+    let r_entities = parse_markdown_v2(&mut text, &mut Recorder::default());
+    let parsed = r_entities.unwrap_or_else(|err| panic!("{shown:?}: {err:?}"));
+    assert_eq!(entities, parsed.as_slice(), "{shown:?}");
+    assert_eq!(result.as_ref(), text.as_slice(), "{shown:?}");
+}
+
+// Ported from test/message_entities.cpp,
+// check_parse_markdown(td::string text, td::Slice error_message).
+fn check_parse_markdown_fails(text: impl AsRef<[u8]>, error_message: impl AsRef<[u8]>) {
+    let shown = String::from_utf8_lossy(text.as_ref()).into_owned();
+    let mut text = text.as_ref().to_vec();
+    let r_entities = parse_markdown_v2(&mut text, &mut Recorder::default());
+    let err = r_entities.expect_err(&shown);
+    assert_eq!(400, err.code(), "{shown:?}");
+    assert_eq!(error_message.as_ref(), err.message(), "{shown:?}");
+}
+
+// Ported from test/message_entities.cpp,
+// TEST(MessageEntities, parse_markdown).
+#[test]
+fn message_entities_parse_markdown() {
+    let reserved_characters = b"]()>#+-=|{}.!";
+    let begin_characters = b"_*[~`>";
+    for c in 1..126_u8 {
+        if begin_characters.contains(&c) {
+            continue;
+        }
+
+        let text = [c];
+        if !reserved_characters.contains(&c) {
+            check_parse_markdown(text, text, &[]);
+        } else {
+            check_parse_markdown_fails(
+                text,
+                [
+                    b"Character '".as_slice(),
+                    &[c],
+                    b"' is reserved and must be escaped with the preceding '\\'",
+                ]
+                .concat(),
+            );
+
+            let escaped_text = [b'\\', c];
+            check_parse_markdown(escaped_text, text, &[]);
+        }
+    }
+
+    check_parse_markdown_fails(
+        "🏟 🏟_abacaba",
+        "Can't find end of Italic entity at byte offset 9",
+    );
+    check_parse_markdown_fails(
+        "🏟 🏟_abac * asd ",
+        "Can't find end of Bold entity at byte offset 15",
+    );
+    check_parse_markdown_fails(
+        "🏟 🏟_abac * asd _",
+        "Can't find end of Italic entity at byte offset 21",
+    );
+    check_parse_markdown_fails("🏟 🏟`", "Can't find end of Code entity at byte offset 9");
+    check_parse_markdown_fails("🏟 🏟```", "Can't find end of Pre entity at byte offset 9");
+    check_parse_markdown_fails("🏟 🏟```a", "Can't find end of Pre entity at byte offset 9");
+    check_parse_markdown_fails(
+        "🏟 🏟```a ",
+        "Can't find end of PreCode entity at byte offset 9",
+    );
+    check_parse_markdown_fails(
+        "🏟 🏟__🏟 🏟_",
+        "Can't find end of Italic entity at byte offset 20",
+    );
+    check_parse_markdown_fails(
+        "🏟 🏟_🏟 🏟__",
+        "Can't find end of Underline entity at byte offset 19",
+    );
+    check_parse_markdown_fails(
+        "🏟 🏟```🏟 🏟`",
+        "Can't find end of Code entity at byte offset 21",
+    );
+    check_parse_markdown_fails(
+        "🏟 🏟```🏟 🏟_",
+        "Can't find end of PreCode entity at byte offset 9",
+    );
+    check_parse_markdown_fails(
+        "🏟 🏟```🏟 🏟\\`",
+        "Can't find end of PreCode entity at byte offset 9",
+    );
+    check_parse_markdown_fails(
+        "[telegram\\.org](asd\\)",
+        "Can't find end of a URL at byte offset 16",
+    );
+    check_parse_markdown_fails(
+        "[telegram\\.org](",
+        "Can't find end of a URL at byte offset 16",
+    );
+    check_parse_markdown_fails(
+        "[telegram\\.org](asd",
+        "Can't find end of a URL at byte offset 16",
+    );
+    check_parse_markdown_fails(
+        "🏟 🏟__🏟 _🏟___",
+        "Can't find end of Italic entity at byte offset 23",
+    );
+    check_parse_markdown_fails(
+        "🏟 🏟__",
+        "Can't find end of Underline entity at byte offset 9",
+    );
+    check_parse_markdown_fails(
+        "🏟 🏟||test\\|",
+        "Can't find end of Spoiler entity at byte offset 9",
+    );
+    check_parse_markdown_fails(
+        "🏟 🏟!",
+        "Character '!' is reserved and must be escaped with the preceding '\\'",
+    );
+    check_parse_markdown_fails(
+        "🏟 🏟>",
+        "Character '>' is reserved and must be escaped with the preceding '\\'",
+    );
+    check_parse_markdown_fails(
+        "🏟 🏟![",
+        "Can't find end of CustomEmoji entity at byte offset 9",
+    );
+    check_parse_markdown_fails(
+        "🏟 🏟![👍",
+        "Can't find end of CustomEmoji entity at byte offset 9",
+    );
+    check_parse_markdown_fails(
+        "🏟 🏟![👍]",
+        "The entity must contain a tg://emoji or tg://time URL",
+    );
+    check_parse_markdown_fails(
+        "🏟 🏟![👍](tg://emoji?id=1234",
+        "Can't find end of a URL at byte offset 17",
+    );
+    check_parse_markdown_fails(
+        "🏟 🏟![👍](t://emoji?id=1234)",
+        "Invalid tg://emoji or tg://time URL specified",
+    );
+    check_parse_markdown_fails(
+        "🏟 🏟![👍](tg:emojis?id=1234)",
+        "Invalid tg://emoji or tg://time URL specified",
+    );
+    check_parse_markdown_fails(
+        "🏟 🏟![👍](tg://emoji#test)",
+        "Invalid tg://emoji or tg://time URL specified",
+    );
+    check_parse_markdown_fails(
+        "🏟 🏟![👍](tg://emoji?test=1#&id=25)",
+        "Invalid tg://emoji or tg://time URL specified",
+    );
+    check_parse_markdown_fails(
+        "🏟 🏟![👍](tg://emoji?test=1231&id=025)",
+        "Invalid tg://emoji or tg://time URL specified",
+    );
+    check_parse_markdown_fails(
+        "🏟 🏟![👍](tg://time?id=1234",
+        "Can't find end of a URL at byte offset 17",
+    );
+    check_parse_markdown_fails(
+        "🏟 🏟![👍](t://time?id=1234)",
+        "Invalid tg://emoji or tg://time URL specified",
+    );
+    check_parse_markdown_fails(
+        "🏟 🏟![👍](tg:times?id=1234)",
+        "Invalid tg://emoji or tg://time URL specified",
+    );
+    check_parse_markdown_fails(
+        "🏟 🏟![👍](tg://time#test)",
+        "Invalid tg://emoji or tg://time URL specified",
+    );
+    check_parse_markdown_fails(
+        "🏟 🏟![👍](tg://time?test=1#&date=25)",
+        "Invalid tg://emoji or tg://time URL specified",
+    );
+    check_parse_markdown_fails(
+        "🏟 🏟![👍](tg://time?test=1231&date=025)",
+        "Invalid tg://emoji or tg://time URL specified",
+    );
+    check_parse_markdown_fails(
+        ">*b\n>ld \n>bo\nld*\nasd\ndef",
+        "Can't find end of Bold entity at byte offset 1",
+    );
+    check_parse_markdown_fails(
+        ">\n*a*>2",
+        "Character '>' is reserved and must be escaped with the preceding '\\'",
+    );
+    check_parse_markdown_fails(
+        ">asd\n>q||e||w||\n||asdad",
+        "Can't find end of Spoiler entity at byte offset 16",
+    );
+    check_parse_markdown_fails(
+        ">asd\n>q||ew\n||asdad",
+        "Can't find end of Spoiler entity at byte offset 7",
+    );
+    check_parse_markdown_fails(
+        ">asd\n>q||e||w__\n||asdad",
+        "Can't find end of Underline entity at byte offset 13",
+    );
+    check_parse_markdown_fails(
+        ">asd\n>q||e||w||a\n||asdad",
+        "Can't find end of Spoiler entity at byte offset 13",
+    );
+    check_parse_markdown("", "", &[]);
+    check_parse_markdown("\\\\", "\\", &[]);
+    check_parse_markdown("\\\\\\", "\\\\", &[]);
+    check_parse_markdown("\\\\\\\\\\_\\*\\`", "\\\\_*`", &[]);
+    check_parse_markdown("➡️ ➡️", "➡️ ➡️", &[]);
+    check_parse_markdown("🏟 🏟``", "🏟 🏟", &[]);
+    check_parse_markdown(
+        "🏟 🏟_abac \\* asd _",
+        "🏟 🏟abac * asd ",
+        &[entity(Type::Italic, 5, 11)],
+    );
+    check_parse_markdown("🏟 \\.🏟_🏟\\. 🏟_", "🏟 .🏟🏟. 🏟", &[entity(Type::Italic, 6, 6)]);
+    check_parse_markdown(
+        "\\\\\\a\\b\\c\\d\\e\\f\\1\\2\\3\\4\\➡️\\",
+        "\\abcdef1234\\➡️\\",
+        &[],
+    );
+    check_parse_markdown("➡️ ➡️_➡️ ➡️_", "➡️ ➡️➡️ ➡️", &[entity(Type::Italic, 5, 5)]);
+    check_parse_markdown(
+        "➡️ ➡️_➡️ ➡️_*➡️ ➡️*",
+        "➡️ ➡️➡️ ➡️➡️ ➡️",
+        &[entity(Type::Italic, 5, 5), entity(Type::Bold, 10, 5)],
+    );
+    check_parse_markdown("🏟 🏟_🏟 \\.🏟_", "🏟 🏟🏟 .🏟", &[entity(Type::Italic, 5, 6)]);
+    check_parse_markdown(
+        "🏟 🏟_🏟 *🏟*_",
+        "🏟 🏟🏟 🏟",
+        &[entity(Type::Italic, 5, 5), entity(Type::Bold, 8, 2)],
+    );
+    check_parse_markdown(
+        "🏟 🏟_🏟 __🏟___",
+        "🏟 🏟🏟 🏟",
+        &[entity(Type::Italic, 5, 5), entity(Type::Underline, 8, 2)],
+    );
+    check_parse_markdown(
+        "🏟 🏟__🏟 _🏟_ __",
+        "🏟 🏟🏟 🏟 ",
+        &[entity(Type::Underline, 5, 6), entity(Type::Italic, 8, 2)],
+    );
+    check_parse_markdown(
+        "🏟 🏟__🏟 _🏟_\\___",
+        "🏟 🏟🏟 🏟_",
+        &[entity(Type::Underline, 5, 6), entity(Type::Italic, 8, 2)],
+    );
+    check_parse_markdown("🏟 🏟`🏟 🏟```", "🏟 🏟🏟 🏟", &[entity(Type::Code, 5, 5)]);
+    check_parse_markdown(
+        "🏟 🏟```🏟 🏟```",
+        "🏟 🏟 🏟",
+        &[MessageEntity::new(Type::PreCode, 5, 3, "🏟".into())],
+    );
+    check_parse_markdown(
+        "🏟 🏟```🏟\n🏟```",
+        "🏟 🏟🏟",
+        &[MessageEntity::new(Type::PreCode, 5, 2, "🏟".into())],
+    );
+    check_parse_markdown(
+        "🏟 🏟```🏟\r🏟```",
+        "🏟 🏟🏟",
+        &[MessageEntity::new(Type::PreCode, 5, 2, "🏟".into())],
+    );
+    check_parse_markdown(
+        "🏟 🏟```🏟\n\r🏟```",
+        "🏟 🏟🏟",
+        &[MessageEntity::new(Type::PreCode, 5, 2, "🏟".into())],
+    );
+    check_parse_markdown(
+        "🏟 🏟```🏟\r\n🏟```",
+        "🏟 🏟🏟",
+        &[MessageEntity::new(Type::PreCode, 5, 2, "🏟".into())],
+    );
+    check_parse_markdown(
+        "🏟 🏟```🏟\n\n🏟```",
+        "🏟 🏟\n🏟",
+        &[MessageEntity::new(Type::PreCode, 5, 3, "🏟".into())],
+    );
+    check_parse_markdown(
+        "🏟 🏟```🏟\r\r🏟```",
+        "🏟 🏟\r🏟",
+        &[MessageEntity::new(Type::PreCode, 5, 3, "🏟".into())],
+    );
+    check_parse_markdown(
+        "🏟 🏟```🏟 \\\\\\`🏟```",
+        "🏟 🏟 \\`🏟",
+        &[MessageEntity::new(Type::PreCode, 5, 5, "🏟".into())],
+    );
+    check_parse_markdown("🏟 🏟**", "🏟 🏟", &[]);
+    check_parse_markdown("||test||", "test", &[entity(Type::Spoiler, 0, 4)]);
+    check_parse_markdown("🏟 🏟``", "🏟 🏟", &[]);
+    check_parse_markdown("🏟 🏟``````", "🏟 🏟", &[]);
+    check_parse_markdown("🏟 🏟____", "🏟 🏟", &[]);
+    check_parse_markdown(
+        "`_* *_`__*` `*__",
+        "_* *_ ",
+        &[
+            entity(Type::Code, 0, 5),
+            entity(Type::Code, 5, 1),
+            entity(Type::Bold, 5, 1),
+            entity(Type::Underline, 5, 1),
+        ],
+    );
+    check_parse_markdown(
+        "_* * ` `_",
+        "   ",
+        &[
+            entity(Type::Italic, 0, 3),
+            entity(Type::Bold, 0, 1),
+            entity(Type::Code, 2, 1),
+        ],
+    );
+    check_parse_markdown("[](telegram.org)", "", &[]);
+    check_parse_markdown(
+        "[ ](telegram.org)",
+        " ",
+        &[MessageEntity::new(
+            Type::TextUrl,
+            0,
+            1,
+            "http://telegram.org/".into(),
+        )],
+    );
+    check_parse_markdown("[ ](as)", " ", &[]);
+    check_parse_markdown(
+        "[telegram\\.org]",
+        "telegram.org",
+        &[MessageEntity::new(
+            Type::TextUrl,
+            0,
+            12,
+            "http://telegram.org/".into(),
+        )],
+    );
+    check_parse_markdown(
+        "[telegram\\.org]a",
+        "telegram.orga",
+        &[MessageEntity::new(
+            Type::TextUrl,
+            0,
+            12,
+            "http://telegram.org/".into(),
+        )],
+    );
+    check_parse_markdown(
+        "[telegram\\.org](telegram.dog)",
+        "telegram.org",
+        &[MessageEntity::new(
+            Type::TextUrl,
+            0,
+            12,
+            "http://telegram.dog/".into(),
+        )],
+    );
+    check_parse_markdown(
+        "[telegram\\.org](https://telegram.dog?)",
+        "telegram.org",
+        &[MessageEntity::new(
+            Type::TextUrl,
+            0,
+            12,
+            "https://telegram.dog/?".into(),
+        )],
+    );
+    check_parse_markdown(
+        "[telegram\\.org](https://telegram.dog?\\\\\\()",
+        "telegram.org",
+        &[MessageEntity::new(
+            Type::TextUrl,
+            0,
+            12,
+            "https://telegram.dog/?\\(".into(),
+        )],
+    );
+    check_parse_markdown("[telegram\\.org]()", "telegram.org", &[]);
+    check_parse_markdown("[telegram\\.org](asdasd)", "telegram.org", &[]);
+    check_parse_markdown(
+        "[telegram\\.org](tg:user?id=123456)",
+        "telegram.org",
+        &[MessageEntity::with_user_id(0, 12, UserId::new(123456))],
+    );
+    check_parse_markdown(
+        "🏟 🏟![👍](TG://EMoJI/?test=1231&id=25#id=32)a",
+        "🏟 🏟👍a",
+        &[MessageEntity::with_custom_emoji_id(
+            Type::CustomEmoji,
+            5,
+            2,
+            CustomEmojiId::new(25),
+        )],
+    );
+    check_parse_markdown(
+        "🏟 🏟![👍](TG://TiME/?test=1231&unix=25#unix=32)a",
+        "🏟 🏟👍a",
+        &[MessageEntity::with_date(
+            Type::FormattedDate,
+            5,
+            2,
+            FormattedDate::new(25, 0),
+        )],
+    );
+    check_parse_markdown(
+        "🏟 🏟![👍](TG://TiME/?test=1231&format=R&unix=25#unix=32)a",
+        "🏟 🏟👍a",
+        &[MessageEntity::with_date(
+            Type::FormattedDate,
+            5,
+            2,
+            FormattedDate::new(25, 1),
+        )],
+    );
+    check_parse_markdown(
+        "🏟 🏟![👍](TG://TiME/?test=1231&format=dt&unix=25#unix=32)a",
+        "🏟 🏟👍a",
+        &[MessageEntity::with_date(
+            Type::FormattedDate,
+            5,
+            2,
+            FormattedDate::new(25, 10),
+        )],
+    );
+    check_parse_markdown(
+        "🏟 🏟![👍](TG://TiME/?test=1231&format=DT&unix=25#unix=32)a",
+        "🏟 🏟👍a",
+        &[MessageEntity::with_date(
+            Type::FormattedDate,
+            5,
+            2,
+            FormattedDate::new(25, 20),
+        )],
+    );
+    check_parse_markdown(
+        "🏟 🏟![👍](TG://TiME/?test=1231&format=w&unix=25#unix=32)a",
+        "🏟 🏟👍a",
+        &[MessageEntity::with_date(
+            Type::FormattedDate,
+            5,
+            2,
+            FormattedDate::new(25, 32),
+        )],
+    );
+    check_parse_markdown(
+        "🏟 🏟![👍](TG://TiME/?test=1231&format=Wt&unix=25#unix=32)a",
+        "🏟 🏟👍a",
+        &[MessageEntity::with_date(
+            Type::FormattedDate,
+            5,
+            2,
+            FormattedDate::new(25, 34),
+        )],
+    );
+    check_parse_markdown("> \n> \n>", " \n \n", &[entity(Type::BlockQuote, 0, 4)]);
+    check_parse_markdown(
+        "> \\>\n \\> \n>",
+        " >\n > \n",
+        &[entity(Type::BlockQuote, 0, 3)],
+    );
+    check_parse_markdown(
+        "abc\n> \n> \n>\ndef",
+        "abc\n \n \n\ndef",
+        &[entity(Type::BlockQuote, 4, 5)],
+    );
+    check_parse_markdown(">", "", &[]);
+    check_parse_markdown(">a", "a", &[entity(Type::BlockQuote, 0, 1)]);
+    check_parse_markdown("\r>a", "\ra", &[entity(Type::BlockQuote, 1, 1)]);
+    check_parse_markdown(
+        "\r\r>\r\ra\r\n\r",
+        "\r\r\r\ra\r\n\r",
+        &[entity(Type::BlockQuote, 2, 5)],
+    );
+    check_parse_markdown(
+        ">*bold _italic bold ~italic bold strikethrough ||italic bold strikethrough spoiler||~ \
+         __underline italic bold___ bold*",
+        "bold italic bold italic bold strikethrough italic bold strikethrough spoiler \
+         underline italic bold bold",
+        &[
+            entity(Type::BlockQuote, 0, 103),
+            entity(Type::Bold, 0, 103),
+            entity(Type::Italic, 5, 93),
+            entity(Type::Strikethrough, 17, 59),
+            entity(Type::Spoiler, 43, 33),
+            entity(Type::Underline, 77, 21),
+        ],
+    );
+    check_parse_markdown(
+        ">*b\n>ld \n>bo\n>ld*\nasd\ndef",
+        "b\nld \nbo\nld\nasd\ndef",
+        &[entity(Type::BlockQuote, 0, 12), entity(Type::Bold, 0, 11)],
+    );
+    check_parse_markdown(
+        "*a\n>b\n>ld \n>bo\n>ld\nasd*\ndef",
+        "a\nb\nld \nbo\nld\nasd\ndef",
+        &[entity(Type::Bold, 0, 17), entity(Type::BlockQuote, 2, 12)],
+    );
+    check_parse_markdown(
+        ">`b\n>ld \n>bo\nld`\n>asd\ndef",
+        "b\n>ld \n>bo\nld\nasd\ndef",
+        &[entity(Type::BlockQuote, 0, 18), entity(Type::Code, 0, 13)],
+    );
+    check_parse_markdown(
+        "`>b\n>ld \n>bo\nld`\n>asd\ndef",
+        ">b\n>ld \n>bo\nld\nasd\ndef",
+        &[entity(Type::Code, 0, 14), entity(Type::BlockQuote, 15, 4)],
+    );
+    check_parse_markdown(">1", "1", &[entity(Type::BlockQuote, 0, 1)]);
+    check_parse_markdown(">\n1", "\n1", &[entity(Type::BlockQuote, 0, 1)]);
+    check_parse_markdown(
+        ">\n\r>2",
+        "\n\r2",
+        &[
+            entity(Type::BlockQuote, 0, 1),
+            entity(Type::BlockQuote, 2, 1),
+        ],
+    );
+    check_parse_markdown(
+        ">\n**>2",
+        "\n2",
+        &[
+            entity(Type::BlockQuote, 0, 1),
+            entity(Type::BlockQuote, 1, 1),
+        ],
+    );
+    check_parse_markdown(">**\n>2", "\n2", &[entity(Type::BlockQuote, 0, 2)]);
+    check_parse_markdown(
+        ">*abcd*",
+        "abcd",
+        &[entity(Type::BlockQuote, 0, 4), entity(Type::Bold, 0, 4)],
+    );
+    check_parse_markdown(
+        ">*abcd*\n",
+        "abcd\n",
+        &[entity(Type::BlockQuote, 0, 5), entity(Type::Bold, 0, 4)],
+    );
+    check_parse_markdown(
+        "*>abcd\n*",
+        "abcd\n",
+        &[entity(Type::BlockQuote, 0, 5), entity(Type::Bold, 0, 5)],
+    );
+    check_parse_markdown(
+        "abc\n>def\n>def\n\r>ghi2\njkl",
+        "abc\ndef\ndef\n\rghi2\njkl",
+        &[
+            entity(Type::BlockQuote, 4, 8),
+            entity(Type::BlockQuote, 13, 5),
+        ],
+    );
+    check_parse_markdown(
+        ">asd\n>q||e||w||\nasdad",
+        "asd\nqew\nasdad",
+        &[
+            entity(Type::ExpandableBlockQuote, 0, 8),
+            entity(Type::Spoiler, 5, 1),
+        ],
+    );
+    check_parse_markdown(
+        ">asd\n>q||ew||\nasdad",
+        "asd\nqew\nasdad",
+        &[entity(Type::BlockQuote, 0, 8), entity(Type::Spoiler, 5, 2)],
+    );
+    check_parse_markdown(
+        ">asd\r\n>q||e||w||\r\nasdad",
+        "asd\r\nqew\r\nasdad",
+        &[
+            entity(Type::ExpandableBlockQuote, 0, 10),
+            entity(Type::Spoiler, 6, 1),
+        ],
+    );
+    check_parse_markdown(
+        ">asd\r\n>q||ew||\r\nasdad",
+        "asd\r\nqew\r\nasdad",
+        &[entity(Type::BlockQuote, 0, 10), entity(Type::Spoiler, 6, 2)],
+    );
+    check_parse_markdown(
+        ">asd\r\n>q||e||w||\r\n",
+        "asd\r\nqew\r\n",
+        &[
+            entity(Type::ExpandableBlockQuote, 0, 10),
+            entity(Type::Spoiler, 6, 1),
+        ],
+    );
+    check_parse_markdown(
+        ">asd\r\n>q||ew||\r\n",
+        "asd\r\nqew\r\n",
+        &[entity(Type::BlockQuote, 0, 10), entity(Type::Spoiler, 6, 2)],
+    );
+    check_parse_markdown(
+        ">asd\r\n>q||e||w||",
+        "asd\r\nqew",
+        &[
+            entity(Type::ExpandableBlockQuote, 0, 8),
+            entity(Type::Spoiler, 6, 1),
+        ],
+    );
+    check_parse_markdown(
+        ">asd\r\n>q||ew||",
+        "asd\r\nqew",
+        &[entity(Type::BlockQuote, 0, 8), entity(Type::Spoiler, 6, 2)],
+    );
+    check_parse_markdown(">||", "", &[]);
 }

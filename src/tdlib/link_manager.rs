@@ -6,6 +6,8 @@
 // Version 1.0; see LICENSE-BOOST.
 
 use crate::runtime::Recorder;
+use crate::tdlib::custom_emoji_id::CustomEmojiId;
+use crate::tdlib::formatted_date::FormattedDate;
 use crate::tdlib::user_id::UserId;
 use crate::tdutils::http_url::{Protocol, parse_url};
 use crate::tdutils::status::{Result, Status};
@@ -55,6 +57,16 @@ pub(crate) fn check_link(
             [b"URL is invalid: ".as_slice(), error.message()].concat(),
         ))
     }
+}
+
+// Ported from td/telegram/LinkManager.cpp, LinkManager::get_checked_link().
+pub(crate) fn get_checked_link(
+    link: &[u8],
+    http_only: bool,
+    https_only: bool,
+    recorder: &mut Recorder,
+) -> Vec<u8> {
+    check_link_impl(link, http_only, https_only, recorder).unwrap_or_default()
 }
 
 // Ported from td/telegram/LinkManager.cpp, LinkManager::check_link_impl().
@@ -168,6 +180,99 @@ pub(crate) fn get_link_user_id(url: &[u8]) -> UserId {
         }
     }
     UserId::default()
+}
+
+// Ported from td/telegram/LinkManager.cpp, LinkManager::check_tg_url_host().
+fn check_tg_url_host<'a>(url: &'a [u8], host: &[u8]) -> Result<&'a [u8]> {
+    let mut url = url;
+    let min_size = (3 + 2_usize).wrapping_add(host.len()).wrapping_add(1);
+    let lower_cased_url_str = to_lower_slice(if url.len() > min_size {
+        url.get(..min_size).unwrap_or_default()
+    } else {
+        url
+    });
+    let mut lower_cased_url = lower_cased_url_str.as_slice();
+
+    let link_scheme = b"tg:";
+    if !begins_with(lower_cased_url, link_scheme) {
+        return Err(Status::error(400, "URL must have scheme tg"));
+    }
+    lower_cased_url = lower_cased_url.get(link_scheme.len()..).unwrap_or_default();
+    url = url.get(link_scheme.len()..).unwrap_or_default();
+    if begins_with(url, b"//") {
+        lower_cased_url = lower_cased_url.get(2..).unwrap_or_default();
+        url = url.get(2..).unwrap_or_default();
+    }
+
+    if !begins_with(lower_cased_url, host)
+        || url.get(host.len()).is_some_and(|c| !b"/?#".contains(c))
+    {
+        return Err(Status::error(
+            400,
+            [b"URL must have host \"".as_slice(), host, b"\""].concat(),
+        ));
+    }
+    url = url.get(host.len()..).unwrap_or_default();
+    if begins_with(url, b"/") {
+        url = url.get(1..).unwrap_or_default();
+    }
+    if !begins_with(url, b"?") {
+        return Err(Status::error(400, "URL must have parameters"));
+    }
+    url = url.get(1..).unwrap_or_default();
+    Ok(url.split(|&c| c == b'#').next().unwrap_or_default())
+}
+
+// Ported from td/telegram/LinkManager.cpp,
+// LinkManager::get_link_custom_emoji_id().
+pub(crate) fn get_link_custom_emoji_id(url: &[u8]) -> Result<CustomEmojiId> {
+    let query = check_tg_url_host(url, b"emoji")?;
+    for parameter in full_split(query, b'&', usize::MAX) {
+        let (key, value) = split(parameter, b'=');
+        if key == b"id" {
+            let document_id = match to_integer_safe::<i64>(value) {
+                Ok(document_id) if document_id != 0 => document_id,
+                _ => {
+                    return Err(Status::error(
+                        400,
+                        "Invalid custom emoji identifier specified",
+                    ));
+                }
+            };
+            return Ok(CustomEmojiId::new(document_id));
+        }
+    }
+    Err(Status::error(
+        400,
+        "Custom emoji URL must have an emoji identifier",
+    ))
+}
+
+// Ported from td/telegram/LinkManager.cpp,
+// LinkManager::get_link_formatted_date().
+pub(crate) fn get_link_formatted_date(url: &[u8]) -> Result<FormattedDate> {
+    let query = check_tg_url_host(url, b"time")?;
+    let mut date = 0;
+    let mut format: &[u8] = b"";
+    for parameter in full_split(query, b'&', usize::MAX) {
+        let (key, value) = split(parameter, b'=');
+        if key == b"unix" {
+            date = match to_integer_safe::<i32>(value) {
+                Ok(date) if date > 0 => date,
+                _ => return Err(Status::error(400, "Invalid Unix time specified")),
+            };
+        }
+        if key == b"format" {
+            format = value;
+        }
+    }
+    if date == 0 {
+        return Err(Status::error(
+            400,
+            "URL must have the corresponding Unix time",
+        ));
+    }
+    FormattedDate::get_formatted_date_from_format(date, format)
 }
 
 #[cfg(test)]

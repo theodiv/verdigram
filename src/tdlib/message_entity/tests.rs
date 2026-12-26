@@ -1,5 +1,6 @@
 use super::*;
 
+use crate::runtime::Event;
 use crate::tdlib::option_manager::OptionManager;
 use crate::upstream::pinned_source;
 
@@ -60,6 +61,46 @@ fn types_match_the_pinned_source() {
         .map(|(r#type, _)| format!("{:?}", r#type))
         .chain([format!("{:?}", Type::Size)])
         .collect();
+    assert_eq!(ported, pinned);
+}
+
+#[test]
+fn type_names_match_the_pinned_source() {
+    let Some(source) = pinned_source("td/telegram/MessageEntity.cpp") else {
+        return;
+    };
+    // Each case reads as `case MessageEntity::Type::Mention:` then
+    // `return string_builder << "Mention";`, and the default names no type.
+    let switch = between(
+        &source,
+        "const MessageEntity::Type &message_entity_type) {",
+        "\n}\n",
+    );
+    let (cases, default) = switch
+        .split_once("default:")
+        .unwrap_or_else(|| panic!("a switch without its default"));
+    let mut pinned: Vec<(String, String)> = cases
+        .split("case MessageEntity::Type::")
+        .skip(1)
+        .map(|case| {
+            let (r#type, rest) = case
+                .split_once(':')
+                .unwrap_or_else(|| panic!("a case without its type: {case:?}"));
+            (r#type.to_owned(), between(rest, "<< \"", "\"").to_owned())
+        })
+        .collect();
+    pinned.push((
+        format!("{:?}", Type::Size),
+        between(default, "<< \"", "\"").to_owned(),
+    ));
+    pinned.sort();
+    let mut ported: Vec<(String, String)> = PRIORITIES
+        .iter()
+        .map(|(r#type, _)| *r#type)
+        .chain([Type::Size])
+        .map(|r#type| (format!("{:?}", r#type), r#type.to_string()))
+        .collect();
+    ported.sort();
     assert_eq!(ported, pinned);
 }
 
@@ -597,6 +638,336 @@ fn merge_new_entities_adds_each_new_entity_that_fits_among_the_entities() {
         let mut merged = entities;
         merge_new_entities(&mut merged, new_entities, &mut Recorder::default());
         assert_eq!(merged, expected, "{case}");
+    }
+}
+
+fn text_url(offset: i32, length: i32, url: &[u8]) -> MessageEntity {
+    MessageEntity::new(Type::TextUrl, offset, length, url.to_vec())
+}
+
+type Parser = fn(&mut Vec<u8>, &mut Recorder) -> Result<Vec<MessageEntity>>;
+
+fn parse(parser: Parser, text: &[u8]) -> (Vec<u8>, Vec<MessageEntity>, Recorder) {
+    let mut parsed = text.to_vec();
+    let mut recorder = Recorder::default();
+    let entities = parser(&mut parsed, &mut recorder)
+        .unwrap_or_else(|err| panic!("{:?}: {err:?}", text.escape_ascii().to_string()));
+    (parsed, entities, recorder)
+}
+
+#[test]
+fn parse_markdown_reads_each_entity_escape_and_link() {
+    type Case = (
+        &'static str,
+        &'static [u8],
+        &'static [u8],
+        Vec<MessageEntity>,
+    );
+
+    let cases: &[Case] = &[
+        ("empty input", b"", b"", vec![]),
+        ("plain text", b"plain text", b"plain text", vec![]),
+        (
+            "each escaped marker, and a backslash before anything else",
+            b"\\_\\*\\`\\[ \\a",
+            b"_*`[ \\a",
+            vec![],
+        ),
+        (
+            "italic, bold, and code",
+            b"_i_ *b* `c`",
+            b"i b c",
+            vec![
+                entity(Type::Italic, 0, 1),
+                entity(Type::Bold, 2, 1),
+                entity(Type::Code, 4, 1),
+            ],
+        ),
+        (
+            "markers inside an entity, which nest nothing",
+            b"*_a_*",
+            b"_a_",
+            vec![entity(Type::Bold, 0, 3)],
+        ),
+        (
+            "a link with its own URL",
+            b"[x](telegram.org)",
+            b"x",
+            vec![text_url(0, 1, b"http://telegram.org/")],
+        ),
+        (
+            "a link to a user",
+            b"[x](tg://user?id=123)",
+            b"x",
+            vec![MessageEntity::with_user_id(0, 1, UserId::new(123))],
+        ),
+        ("a link to no valid URL", b"[x](as)", b"x", vec![]),
+        ("brackets inside a link's text", b"[[a]", b"[a", vec![]),
+        (
+            "an empty link, whose URL then stays text",
+            b"[](telegram.org)",
+            b"(telegram.org)",
+            vec![],
+        ),
+        (
+            "a pre block's language",
+            b"```python\ncode```",
+            b"code",
+            vec![MessageEntity::new(Type::PreCode, 0, 4, b"python".to_vec())],
+        ),
+        (
+            "a pre block's language ending at a space, which the block keeps",
+            b"```python code```",
+            b" code",
+            vec![MessageEntity::new(Type::PreCode, 0, 5, b"python".to_vec())],
+        ),
+        (
+            "a pre block skipping one line end of two kinds",
+            b"```\r\ncode```",
+            b"code",
+            vec![entity(Type::Pre, 0, 4)],
+        ),
+        (
+            "a pre block keeping a second line end of one kind",
+            b"```\n\ncode```",
+            b"\ncode",
+            vec![entity(Type::Pre, 0, 5)],
+        ),
+        (
+            "astral characters",
+            "😀*😀*".as_bytes(),
+            "😀😀".as_bytes(),
+            vec![entity(Type::Bold, 2, 2)],
+        ),
+        (
+            "combining characters",
+            "➡️*➡️*".as_bytes(),
+            "➡️➡️".as_bytes(),
+            vec![entity(Type::Bold, 2, 2)],
+        ),
+        ("a backslash as the last byte", b"a\\", b"a\\", vec![]),
+    ];
+    for (case, text, expected_text, expected_entities) in cases {
+        let (parsed, entities, _) = parse(parse_markdown, text);
+        assert_eq!(
+            (parsed.as_slice(), &entities),
+            (*expected_text, expected_entities),
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn parse_markdown_reads_a_link_without_its_url_from_the_rewritten_text() {
+    type Case = (
+        &'static str,
+        &'static [u8],
+        &'static [u8],
+        Vec<MessageEntity>,
+    );
+
+    let cases: &[Case] = &[
+        (
+            "a link at the start",
+            b"[telegram.org]",
+            b"telegram.org",
+            vec![text_url(0, 12, b"http://elegram.orgg/")],
+        ),
+        (
+            "a link after an escape",
+            b"\\_x [telegram.org]",
+            b"_x telegram.org",
+            vec![text_url(3, 12, b"http://legram.orgrg/")],
+        ),
+        (
+            "a link after a bold entity",
+            b"*b* [telegram.org]",
+            b"b telegram.org",
+            vec![
+                entity(Type::Bold, 0, 1),
+                text_url(2, 12, b"http://egram.orgorg/"),
+            ],
+        ),
+    ];
+    for (case, text, expected_text, expected_entities) in cases {
+        let (parsed, entities, _) = parse(parse_markdown, text);
+        assert_eq!(
+            (parsed.as_slice(), &entities),
+            (*expected_text, expected_entities),
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn parse_markdown_refuses_an_entity_without_its_end() {
+    let cases: &[(&str, &[u8], &str)] = &[
+        ("a bold entity", b"*bold", "0"),
+        ("code after text", b"ab `c", "3"),
+        ("a marker as the last byte", b"a`", "1"),
+        ("a pre block's markers as the last bytes", b"a```", "1"),
+    ];
+    for (case, text, offset) in cases {
+        let mut text = text.to_vec();
+        let err = parse_markdown(&mut text, &mut Recorder::default()).expect_err(case);
+        assert_eq!(
+            (err.code(), err.message()),
+            (
+                400,
+                format!("Can't find end of the entity starting at byte offset {offset}").as_bytes()
+            ),
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn both_parsers_keep_invalid_utf8_counting_each_first_code_unit() {
+    let cases: &[(&str, Parser, &[u8], Type)] = &[
+        ("Markdown", parse_markdown, b"\xff_\xfe_", Type::Italic),
+        ("MarkdownV2", parse_markdown_v2, b"\xff*\xfe*", Type::Bold),
+    ];
+    for (case, parser, text, r#type) in cases {
+        let (parsed, entities, _) = parse(*parser, text);
+        assert_eq!(
+            (parsed.as_slice(), entities),
+            (b"\xff\xfe".as_slice(), vec![entity(*r#type, 2, 2)]),
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn parse_markdown_v2_refuses_a_custom_emoji_or_a_date_past_its_limits() {
+    let accepted: &[(&str, &[u8], MessageEntity)] = &[
+        (
+            "a custom emoji of ID 1",
+            b"![a](tg://emoji?id=1)",
+            MessageEntity::with_custom_emoji_id(Type::CustomEmoji, 0, 1, CustomEmojiId::new(1)),
+        ),
+        (
+            "a custom emoji of the greatest ID",
+            b"![a](tg://emoji?id=9223372036854775807)",
+            MessageEntity::with_custom_emoji_id(
+                Type::CustomEmoji,
+                0,
+                1,
+                CustomEmojiId::new(i64::MAX),
+            ),
+        ),
+        (
+            "a date a second past the epoch",
+            b"![a](tg://time?unix=1)",
+            MessageEntity::with_date(Type::FormattedDate, 0, 1, FormattedDate::new(1, 0)),
+        ),
+        (
+            "the latest date",
+            b"![a](tg://time?unix=2147483647)",
+            MessageEntity::with_date(Type::FormattedDate, 0, 1, FormattedDate::new(i32::MAX, 0)),
+        ),
+    ];
+    for (case, text, expected) in accepted {
+        let (parsed, entities, _) = parse(parse_markdown_v2, text);
+        assert_eq!(
+            (parsed.as_slice(), entities),
+            (b"a".as_slice(), vec![expected.clone()]),
+            "{case}"
+        );
+    }
+
+    let refused: &[(&str, &[u8])] = &[
+        ("a custom emoji of ID 0", b"![a](tg://emoji?id=0)"),
+        (
+            "a custom emoji of an ID past 64 bits",
+            b"![a](tg://emoji?id=9223372036854775808)",
+        ),
+        ("a date at the epoch", b"![a](tg://time?unix=0)"),
+        ("a date before the epoch", b"![a](tg://time?unix=-1)"),
+        ("a date past 32 bits", b"![a](tg://time?unix=2147483648)"),
+    ];
+    for (case, text) in refused {
+        let mut text = text.to_vec();
+        let err = parse_markdown_v2(&mut text, &mut Recorder::default()).expect_err(case);
+        assert_eq!(
+            (err.code(), err.message()),
+            (
+                400,
+                b"Invalid tg://emoji or tg://time URL specified".as_slice()
+            ),
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn parse_markdown_v2_reads_styles_nested_to_the_servers_cap() {
+    let kinds = [
+        (b'*', Type::Bold),
+        (b'_', Type::Italic),
+        (b'~', Type::Strikethrough),
+    ];
+    let depth = 32_768 / 3;
+    let levels: Vec<(u8, Type)> = (0..depth).map(|level| kinds[level % 3]).collect();
+    let mut text: Vec<u8> = levels
+        .iter()
+        .flat_map(|&(marker, _)| [marker, b'a'])
+        .collect();
+    text.extend(levels.iter().rev().map(|&(marker, _)| marker));
+
+    let (parsed, entities, _) = parse(parse_markdown_v2, &text);
+    assert_eq!(parsed, vec![b'a'; depth]);
+    let length = i32::try_from(depth).expect("a depth under the cap");
+    let expected: Vec<MessageEntity> = (0..length)
+        .zip(&levels)
+        .map(|(level, &(_, r#type))| entity(r#type, level, length - level))
+        .collect();
+    assert_eq!(entities, expected);
+}
+
+#[test]
+fn parse_markdown_v2_copies_a_links_text_at_each_level_it_nests() {
+    // At the cap this shape is the slowest, so the test stops at a depth a
+    // debug build runs at once.
+    let depth = 256;
+    let text = [vec![b'['; depth], b"a\\.b".to_vec(), vec![b']'; depth]].concat();
+    let (parsed, entities, recorder) = parse(parse_markdown_v2, &text);
+    assert_eq!(parsed, b"a.b");
+    assert_eq!(entities, vec![text_url(0, 3, b"http://a.b/"); depth]);
+    assert!(recorder.events().is_empty());
+}
+
+#[test]
+fn parse_markdown_v2_raises_a_tie_where_it_sorts_two_links_over_one_text() {
+    // The bold entity closes last, so the parse sorts its entities, which it
+    // skips where they are already in order.
+    let (parsed, entities, recorder) =
+        parse(parse_markdown_v2, b"*a[[b](http://x.y)](http://z.w)*");
+    assert_eq!(parsed, b"ab");
+    assert_eq!(
+        entities,
+        vec![
+            entity(Type::Bold, 0, 2),
+            text_url(1, 1, b"http://x.y/"),
+            text_url(1, 1, b"http://z.w/"),
+        ]
+    );
+    assert!(recorder.events() == [Event::TieOrder]);
+}
+
+#[test]
+fn both_parsers_raise_a_disputed_ipv6_host_and_drop_its_link() {
+    let parsers: &[(&str, Parser)] = &[
+        ("Markdown", parse_markdown),
+        ("MarkdownV2", parse_markdown_v2),
+    ];
+    for (case, parser) in parsers {
+        let (parsed, entities, recorder) = parse(*parser, b"[a](http://[::1%lo0]/)");
+        assert_eq!(
+            (parsed.as_slice(), entities),
+            (b"a".as_slice(), vec![]),
+            "{case}"
+        );
+        assert!(recorder.events() == [Event::Ipv6Host], "{case}");
     }
 }
 

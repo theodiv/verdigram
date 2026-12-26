@@ -152,3 +152,30 @@ fn a_dates_entity_for_the_server_carries_its_flags() {
         );
     }
 }
+
+#[test]
+fn a_format_string_takes_each_letters_flag_and_refuses_any_other_letter() {
+    let cases: &[(&str, &[u8], i32)] = &[
+        ("the relative letter in lower case", b"r", 1),
+        ("both time letters, neither over the other", b"tT", 6),
+        ("both date letters, neither over the other", b"dD", 24),
+    ];
+    for (case, format, date_flags) in cases {
+        let date = FormattedDate::get_formatted_date_from_format(25, format)
+            .unwrap_or_else(|err| panic!("{case}: {err:?}"));
+        assert_eq!(date, FormattedDate::new(25, *date_flags), "{case}");
+    }
+
+    let refused: &[(&str, &[u8])] = &[
+        ("the relative letter beside another", b"rt"),
+        ("a letter of no format", b"x"),
+    ];
+    for (case, format) in refused {
+        let err = FormattedDate::get_formatted_date_from_format(25, format).expect_err(case);
+        assert_eq!(
+            (err.code(), err.message()),
+            (400, b"Invalid date format used".as_slice()),
+            "{case}"
+        );
+    }
+}
