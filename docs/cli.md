@@ -15,13 +15,13 @@ Arguments:
   [PATH]  The file that holds the field; - or no PATH reads the standard input
 
 Options:
-      --method <NAME>         The Bot API method whose field to check, such as sendMessage
-      --parse-mode <MODE>     The field's parse mode: HTML, MarkdownV2, or Markdown
-      --entities <JSON>       The JSON array of the field's entities, such as sendMessage's entities
-      --entities-file <PATH>  The file that holds the field's entities; - reads the standard input
-      --pin                   Print the releases and commits of the pinned server
-      --help                  Print help
-      --version               Print version
+  -m, --method <NAME>         The Bot API method whose field to check, such as sendMessage
+  -p, --parse-mode <MODE>     The field's parse mode: HTML, MarkdownV2, or Markdown
+  -e, --entities <JSON>       The JSON array of the field's entities, such as sendMessage's entities
+  -F, --entities-file <PATH>  The file that holds the field's entities; - reads the standard input
+  -P, --pin                   Print the releases and commits of the pinned server
+  -h, --help                  Print help
+  -V, --version               Print version
 ```
 
 ## Options
@@ -96,10 +96,10 @@ server. `--help` writes the text under Usage, and `--version` one line,
 
 ## Diagnostics
 
-| Prefix               | When                                                                                                               |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `error: `            | Invalid arguments, followed by the usage lines unless `--method`'s value is at fault, before the program exits `2` |
-| `verdigram: error: ` | Any other failure, in one line, before the program exits `1`, `66`, or `74`                                        |
+| Prefix               | When                                                                              |
+| -------------------- | --------------------------------------------------------------------------------- |
+| `error: `            | Invalid arguments, which the usage lines may follow, before the program exits `2` |
+| `verdigram: error: ` | Any other failure, in one line, before the program exits `1`, `66`, or `74`       |
 
 ## Examples
 

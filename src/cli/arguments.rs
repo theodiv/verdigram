@@ -185,6 +185,7 @@ fn command() -> Command {
         )
         .arg(
             Arg::new(METHOD)
+                .short('m')
                 .long(METHOD)
                 .value_name("NAME")
                 .value_parser(|name: &str| name.parse::<Method>())
@@ -193,6 +194,7 @@ fn command() -> Command {
         )
         .arg(
             Arg::new(PARSE_MODE)
+                .short('p')
                 .long(PARSE_MODE)
                 .value_name("MODE")
                 .value_parser(clap::value_parser!(OsString))
@@ -200,6 +202,7 @@ fn command() -> Command {
         )
         .arg(
             Arg::new(ENTITIES)
+                .short('e')
                 .long(ENTITIES)
                 .value_name("JSON")
                 .value_parser(clap::value_parser!(OsString))
@@ -208,6 +211,7 @@ fn command() -> Command {
         )
         .arg(
             Arg::new(ENTITIES_FILE)
+                .short('F')
                 .long(ENTITIES_FILE)
                 .value_name(PATH)
                 .value_parser(clap::value_parser!(PathBuf))
@@ -215,14 +219,16 @@ fn command() -> Command {
         )
         .arg(alone(
             PIN,
+            'P',
             "Print the releases and commits of the pinned server",
         ))
-        .arg(alone(HELP, "Print help"))
-        .arg(alone(VERSION, "Print version"))
+        .arg(alone(HELP, 'h', "Print help"))
+        .arg(alone(VERSION, 'V', "Print version"))
 }
 
-fn alone(id: &'static str, help: &'static str) -> Arg {
+fn alone(id: &'static str, short: char, help: &'static str) -> Arg {
     Arg::new(id)
+        .short(short)
         .long(id)
         .action(ArgAction::SetTrue)
         .exclusive(true)

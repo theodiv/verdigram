@@ -309,6 +309,75 @@ fn each_form_of_a_checks_entities_reads_the_same_entities() {
     }
 }
 
+#[test]
+fn each_short_form_does_what_its_long_form_does() {
+    let entities = r#"[{"type":"bold","offset":0,"length":5}]"#;
+    let folder = tempfile::tempdir().expect("a temporary folder");
+    fs::write(folder.path().join("field.txt"), "<b>Hello</b>, world").expect("a field's file");
+    fs::write(folder.path().join("entities.json"), entities).expect("an entities' file");
+
+    for (case, long, short) in [
+        ("help", &["--help"][..], &["-h"][..]),
+        ("the version", &["--version"], &["-V"]),
+        ("the pin", &["--pin"], &["-P"]),
+        (
+            "a check in a parse mode",
+            &[
+                "--method",
+                "sendMessage",
+                "--parse-mode",
+                "HTML",
+                "field.txt",
+            ],
+            &["-m", "sendMessage", "-p", "HTML", "field.txt"],
+        ),
+        (
+            "a check with entities",
+            &[
+                "--method",
+                "sendMessage",
+                "--entities",
+                entities,
+                "field.txt",
+            ],
+            &["-m", "sendMessage", "-e", entities, "field.txt"],
+        ),
+        (
+            "a check with an entities' file",
+            &[
+                "--method",
+                "sendMessage",
+                "--entities-file",
+                "entities.json",
+                "field.txt",
+            ],
+            &["-m", "sendMessage", "-F", "entities.json", "field.txt"],
+        ),
+    ] {
+        let expected = command(long)
+            .current_dir(folder.path())
+            .output()
+            .expect("the binary runs");
+        let out = command(short)
+            .current_dir(folder.path())
+            .output()
+            .expect("the binary runs");
+
+        assert_eq!(expected.status.code(), Some(0), "{case}");
+        assert_eq!(out.status.code(), Some(0), "{case}");
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&expected.stdout),
+            "{case}"
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&out.stderr),
+            String::from_utf8_lossy(&expected.stderr),
+            "{case}"
+        );
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn entities_that_are_not_utf8_reach_the_check_as_their_bytes() {
@@ -447,7 +516,7 @@ fn an_argument_it_does_not_take_is_a_usage_error_wherever_it_stands() {
             &["--method", "sendMessage", "a", "b"],
             "'b'",
         ),
-        ("a short option", &["-h"], "-h"),
+        ("a short option", &["-x"], "-x"),
         (
             "an option's name cut short",
             &["--meth", "sendMessage"],
