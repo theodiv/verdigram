@@ -8,7 +8,9 @@
 use crate::runtime::{Recorder, sort};
 use crate::tdlib::custom_emoji_id::CustomEmojiId;
 use crate::tdlib::formatted_date::FormattedDate;
-use crate::tdlib::message_entity::{MessageEntity, Type, fix_formatted_text, parse_markdown_v2};
+use crate::tdlib::message_entity::{
+    MessageEntity, Type, fix_formatted_text, parse_html, parse_markdown_v2,
+};
 use crate::tdlib::user_id::UserId;
 use crate::tdutils::utf8::{utf8_utf16_length, utf8_utf16_substr};
 
@@ -1052,6 +1054,496 @@ fn message_entities_fix_formatted_text() {
         false,
         false,
         true,
+    );
+}
+
+// Ported from test/message_entities.cpp,
+// check_parse_html(td::string text, const td::string &result).
+fn check_parse_html(text: impl AsRef<[u8]>, result: impl AsRef<[u8]>, entities: &[MessageEntity]) {
+    let shown = String::from_utf8_lossy(text.as_ref()).into_owned();
+    let mut text = text.as_ref().to_vec();
+    let r_entities = parse_html(&mut text, &mut Recorder::default());
+    let parsed = r_entities.unwrap_or_else(|err| panic!("{shown:?}: {err:?}"));
+    assert_eq!(entities, parsed.as_slice(), "{shown:?}");
+    assert_eq!(result.as_ref(), text.as_slice(), "{shown:?}");
+}
+
+// Ported from test/message_entities.cpp,
+// check_parse_html(td::string text, td::Slice error_message).
+fn check_parse_html_fails(text: impl AsRef<[u8]>, error_message: impl AsRef<[u8]>) {
+    let shown = String::from_utf8_lossy(text.as_ref()).into_owned();
+    let mut text = text.as_ref().to_vec();
+    let r_entities = parse_html(&mut text, &mut Recorder::default());
+    let err = r_entities.expect_err(&shown);
+    assert_eq!(400, err.code(), "{shown:?}");
+    assert_eq!(error_message.as_ref(), err.message(), "{shown:?}");
+}
+
+// Ported from test/message_entities.cpp, TEST(MessageEntities, parse_html).
+#[test]
+fn message_entities_parse_html() {
+    let invalid_surrogate_pair_error_message = "Text contains invalid Unicode characters after \
+                                                decoding HTML entities, check for unmatched \
+                                                surrogate code units";
+    check_parse_html_fails("&#57311;", invalid_surrogate_pair_error_message);
+    check_parse_html_fails("&#xDFDF;", invalid_surrogate_pair_error_message);
+    check_parse_html_fails("&#xDFDF", invalid_surrogate_pair_error_message);
+    check_parse_html_fails("🏟 🏟&lt;<abacaba", "Unclosed start tag at byte offset 13");
+    check_parse_html_fails(
+        "🏟 🏟&lt;<abac aba>",
+        "Unsupported start tag \"abac\" at byte offset 13",
+    );
+    check_parse_html_fails(
+        "🏟 🏟&lt;<abac>",
+        "Unsupported start tag \"abac\" at byte offset 13",
+    );
+    check_parse_html_fails(
+        "🏟 🏟&lt;<i   =aba>",
+        "Empty attribute name in the tag \"i\" at byte offset 13",
+    );
+    check_parse_html_fails(
+        "🏟 🏟&lt;<i    aba>",
+        "Can't find end tag corresponding to start tag \"i\"",
+    );
+    check_parse_html_fails(
+        "🏟 🏟&lt;<i    aba  =  ",
+        "Unclosed start tag \"i\" at byte offset 13",
+    );
+    check_parse_html_fails(
+        "🏟 🏟&lt;<i    aba  =  190azAz-.,",
+        "Unexpected end of name token at byte offset 27",
+    );
+    check_parse_html_fails(
+        "🏟 🏟&lt;<i    aba  =  \"&lt;&gt;&quot;>",
+        "Unclosed start tag at byte offset 13",
+    );
+    check_parse_html_fails(
+        "🏟 🏟&lt;<i    aba  =  '&lt;&gt;&quot;>",
+        "Unclosed start tag at byte offset 13",
+    );
+    check_parse_html_fails("🏟 🏟&lt;</", "Unexpected end tag at byte offset 13");
+    check_parse_html_fails("🏟 🏟&lt;<b></b></", "Unexpected end tag at byte offset 20");
+    check_parse_html_fails("🏟 🏟&lt;<i>a</i   ", "Unclosed end tag at byte offset 17");
+    check_parse_html_fails(
+        "🏟 🏟&lt;<i>a</em   >",
+        "Unmatched end tag at byte offset 17, expected \"</i>\", found \"</em>\"",
+    );
+
+    check_parse_html("", "", &[]);
+    check_parse_html("➡️ ➡️", "➡️ ➡️", &[]);
+    check_parse_html(
+        "&ge;&lt;&gt;&amp;&quot;&laquo;&raquo;&#12345678;",
+        "&ge;<>&\"&laquo;&raquo;&#12345678;",
+        &[],
+    );
+    check_parse_html("&Or;", "&Or;", &[]);
+    check_parse_html("&#x41;&#X41;&#x1F600;&#X1f600;&#65;", "AA😀😀A", &[]);
+    check_parse_html(
+        "➡️ ➡️<i>➡️ ➡️</i>",
+        "➡️ ➡️➡️ ➡️",
+        &[entity(Type::Italic, 5, 5)],
+    );
+    check_parse_html(
+        "➡️ ➡️<em>➡️ ➡️</em>",
+        "➡️ ➡️➡️ ➡️",
+        &[entity(Type::Italic, 5, 5)],
+    );
+    check_parse_html(
+        "➡️ ➡️<b>➡️ ➡️</b>",
+        "➡️ ➡️➡️ ➡️",
+        &[entity(Type::Bold, 5, 5)],
+    );
+    check_parse_html(
+        "➡️ ➡️<strong>➡️ ➡️</strong>",
+        "➡️ ➡️➡️ ➡️",
+        &[entity(Type::Bold, 5, 5)],
+    );
+    check_parse_html(
+        "➡️ ➡️<u>➡️ ➡️</u>",
+        "➡️ ➡️➡️ ➡️",
+        &[entity(Type::Underline, 5, 5)],
+    );
+    check_parse_html(
+        "➡️ ➡️<ins>➡️ ➡️</ins>",
+        "➡️ ➡️➡️ ➡️",
+        &[entity(Type::Underline, 5, 5)],
+    );
+    check_parse_html(
+        "➡️ ➡️<s>➡️ ➡️</s>",
+        "➡️ ➡️➡️ ➡️",
+        &[entity(Type::Strikethrough, 5, 5)],
+    );
+    check_parse_html(
+        "➡️ ➡️<strike>➡️ ➡️</strike>",
+        "➡️ ➡️➡️ ➡️",
+        &[entity(Type::Strikethrough, 5, 5)],
+    );
+    check_parse_html(
+        "➡️ ➡️<del>➡️ ➡️</del>",
+        "➡️ ➡️➡️ ➡️",
+        &[entity(Type::Strikethrough, 5, 5)],
+    );
+    check_parse_html(
+        "➡️ ➡️<blockquote>➡️ ➡️</blockquote>",
+        "➡️ ➡️➡️ ➡️",
+        &[entity(Type::BlockQuote, 5, 5)],
+    );
+    check_parse_html(
+        "➡️ ➡️<i>➡️ ➡️</i><b>➡️ ➡️</b>",
+        "➡️ ➡️➡️ ➡️➡️ ➡️",
+        &[entity(Type::Italic, 5, 5), entity(Type::Bold, 10, 5)],
+    );
+    check_parse_html("🏟 🏟<i>🏟 &lt🏟</i>", "🏟 🏟🏟 <🏟", &[entity(Type::Italic, 5, 6)]);
+    check_parse_html(
+        "🏟 🏟<i>🏟 &gt;<b aba   =   caba>&lt🏟</b></i>",
+        "🏟 🏟🏟 ><🏟",
+        &[entity(Type::Italic, 5, 7), entity(Type::Bold, 9, 3)],
+    );
+    check_parse_html(
+        "🏟 🏟&lt;<i    aba  =  190azAz-.   >a</i>",
+        "🏟 🏟<a",
+        &[entity(Type::Italic, 6, 1)],
+    );
+    check_parse_html(
+        "🏟 🏟&lt;<i    aba  =  190azAz-.>a</i>",
+        "🏟 🏟<a",
+        &[entity(Type::Italic, 6, 1)],
+    );
+    check_parse_html(
+        "🏟 🏟&lt;<i    aba  =  \"&lt;&gt;&quot;\">a</i>",
+        "🏟 🏟<a",
+        &[entity(Type::Italic, 6, 1)],
+    );
+    check_parse_html(
+        "🏟 🏟&lt;<i    aba  =  '&lt;&gt;&quot;'>a</i>",
+        "🏟 🏟<a",
+        &[entity(Type::Italic, 6, 1)],
+    );
+    check_parse_html(
+        "🏟 🏟&lt;<i    aba  =  '&lt;&gt;&quot;'>a</>",
+        "🏟 🏟<a",
+        &[entity(Type::Italic, 6, 1)],
+    );
+    check_parse_html(
+        "🏟 🏟&lt;<i>🏟 🏟&lt;</>",
+        "🏟 🏟<🏟 🏟<",
+        &[entity(Type::Italic, 6, 6)],
+    );
+    check_parse_html("🏟 🏟&lt;<i>a</    >", "🏟 🏟<a", &[entity(Type::Italic, 6, 1)]);
+    check_parse_html("🏟 🏟&lt;<i>a</i   >", "🏟 🏟<a", &[entity(Type::Italic, 6, 1)]);
+    check_parse_html("🏟 🏟&lt;<b></b>", "🏟 🏟<", &[]);
+    check_parse_html("<i>\t</i>", "\t", &[entity(Type::Italic, 0, 1)]);
+    check_parse_html("<i>\r</i>", "\r", &[entity(Type::Italic, 0, 1)]);
+    check_parse_html("<i>\n</i>", "\n", &[entity(Type::Italic, 0, 1)]);
+    check_parse_html(
+        "➡️ ➡️<span class = \"tg-spoiler\">➡️ ➡️</span><b>➡️ ➡️</b>",
+        "➡️ ➡️➡️ ➡️➡️ ➡️",
+        &[entity(Type::Spoiler, 5, 5), entity(Type::Bold, 10, 5)],
+    );
+    check_parse_html(
+        "🏟 🏟<span class=\"tg-spoiler\">🏟 &lt🏟</span>",
+        "🏟 🏟🏟 <🏟",
+        &[entity(Type::Spoiler, 5, 6)],
+    );
+    check_parse_html(
+        "🏟 🏟<span class=\"tg-spoiler\">🏟 &gt;<b aba   =   caba>&lt🏟</b></span>",
+        "🏟 🏟🏟 ><🏟",
+        &[entity(Type::Spoiler, 5, 7), entity(Type::Bold, 9, 3)],
+    );
+    check_parse_html(
+        "➡️ ➡️<tg-spoiler>➡️ ➡️</tg-spoiler><b>➡️ ➡️</b>",
+        "➡️ ➡️➡️ ➡️➡️ ➡️",
+        &[entity(Type::Spoiler, 5, 5), entity(Type::Bold, 10, 5)],
+    );
+    check_parse_html(
+        "🏟 🏟<tg-spoiler>🏟 &lt🏟</tg-spoiler>",
+        "🏟 🏟🏟 <🏟",
+        &[entity(Type::Spoiler, 5, 6)],
+    );
+    check_parse_html(
+        "🏟 🏟<tg-spoiler>🏟 &gt;<b aba   =   caba>&lt🏟</b></tg-spoiler>",
+        "🏟 🏟🏟 ><🏟",
+        &[entity(Type::Spoiler, 5, 7), entity(Type::Bold, 9, 3)],
+    );
+    check_parse_html(
+        "<a href=telegram.org>\t</a>",
+        "\t",
+        &[MessageEntity::new(
+            Type::TextUrl,
+            0,
+            1,
+            "http://telegram.org/".into(),
+        )],
+    );
+    check_parse_html(
+        "<a href=telegram.org>\r</a>",
+        "\r",
+        &[MessageEntity::new(
+            Type::TextUrl,
+            0,
+            1,
+            "http://telegram.org/".into(),
+        )],
+    );
+    check_parse_html(
+        "<a href=telegram.org>\n</a>",
+        "\n",
+        &[MessageEntity::new(
+            Type::TextUrl,
+            0,
+            1,
+            "http://telegram.org/".into(),
+        )],
+    );
+    check_parse_html(
+        "<code><i><b> </b></i></code><i><b><code> </code></b></i>",
+        "  ",
+        &[
+            entity(Type::Code, 0, 1),
+            entity(Type::Bold, 0, 1),
+            entity(Type::Italic, 0, 1),
+            entity(Type::Code, 1, 1),
+            entity(Type::Bold, 1, 1),
+            entity(Type::Italic, 1, 1),
+        ],
+    );
+    check_parse_html(
+        "<i><b> </b> <code> </code></i>",
+        "   ",
+        &[
+            entity(Type::Italic, 0, 3),
+            entity(Type::Bold, 0, 1),
+            entity(Type::Code, 2, 1),
+        ],
+    );
+    check_parse_html(
+        "<a href=telegram.org> </a>",
+        " ",
+        &[MessageEntity::new(
+            Type::TextUrl,
+            0,
+            1,
+            "http://telegram.org/".into(),
+        )],
+    );
+    check_parse_html(
+        "<a href  =\"telegram.org\"   > </a>",
+        " ",
+        &[MessageEntity::new(
+            Type::TextUrl,
+            0,
+            1,
+            "http://telegram.org/".into(),
+        )],
+    );
+    check_parse_html(
+        "<a   href=  'telegram.org'   > </a>",
+        " ",
+        &[MessageEntity::new(
+            Type::TextUrl,
+            0,
+            1,
+            "http://telegram.org/".into(),
+        )],
+    );
+    check_parse_html(
+        "<a   href=  'telegram.org?&lt;'   > </a>",
+        " ",
+        &[MessageEntity::new(
+            Type::TextUrl,
+            0,
+            1,
+            "http://telegram.org/?<".into(),
+        )],
+    );
+    check_parse_html("<a> </a>", " ", &[]);
+    check_parse_html("<a>telegram.org </a>", "telegram.org ", &[]);
+    check_parse_html(
+        "<a>telegram.org</a>",
+        "telegram.org",
+        &[MessageEntity::new(
+            Type::TextUrl,
+            0,
+            12,
+            "http://telegram.org/".into(),
+        )],
+    );
+    check_parse_html(
+        "<a>https://telegram.org/asdsa?asdasdwe#12e3we</a>",
+        "https://telegram.org/asdsa?asdasdwe#12e3we",
+        &[MessageEntity::new(
+            Type::TextUrl,
+            0,
+            42,
+            "https://telegram.org/asdsa?asdasdwe#12e3we".into(),
+        )],
+    );
+    check_parse_html(
+        "🏟 🏟&lt;<pre  >🏟 🏟&lt;</>",
+        "🏟 🏟<🏟 🏟<",
+        &[entity(Type::Pre, 6, 6)],
+    );
+    check_parse_html(
+        "🏟 🏟&lt;<code >🏟 🏟&lt;</>",
+        "🏟 🏟<🏟 🏟<",
+        &[entity(Type::Code, 6, 6)],
+    );
+    check_parse_html(
+        "🏟 🏟&lt;<pre><code>🏟 🏟&lt;</code></>",
+        "🏟 🏟<🏟 🏟<",
+        &[entity(Type::Pre, 6, 6), entity(Type::Code, 6, 6)],
+    );
+    check_parse_html(
+        "🏟 🏟&lt;<pre><code class=\"language-\">🏟 🏟&lt;</code></>",
+        "🏟 🏟<🏟 🏟<",
+        &[entity(Type::Pre, 6, 6), entity(Type::Code, 6, 6)],
+    );
+    check_parse_html(
+        "🏟 🏟&lt;<pre><code class=\"language-fift\">🏟 🏟&lt;</></>",
+        "🏟 🏟<🏟 🏟<",
+        &[MessageEntity::new(Type::PreCode, 6, 6, "fift".into())],
+    );
+    check_parse_html(
+        "🏟 🏟&lt;<code class=\"language-fift\"><pre>🏟 🏟&lt;</></>",
+        "🏟 🏟<🏟 🏟<",
+        &[MessageEntity::new(Type::PreCode, 6, 6, "fift".into())],
+    );
+    check_parse_html(
+        "🏟 🏟&lt;<pre><code class=\"language-fift\">🏟 🏟&lt;</> </>",
+        "🏟 🏟<🏟 🏟< ",
+        &[entity(Type::Pre, 6, 7), entity(Type::Code, 6, 6)],
+    );
+    check_parse_html(
+        "🏟 🏟&lt;<pre> <code class=\"language-fift\">🏟 🏟&lt;</></>",
+        "🏟 🏟< 🏟 🏟<",
+        &[entity(Type::Pre, 6, 7), entity(Type::Code, 7, 6)],
+    );
+    check_parse_html(
+        "➡️ ➡️<tg-emoji emoji-id = \"12345\">➡️ ➡️</tg-emoji><b>➡️ ➡️</b>",
+        "➡️ ➡️➡️ ➡️➡️ ➡️",
+        &[
+            MessageEntity::with_custom_emoji_id(Type::CustomEmoji, 5, 5, CustomEmojiId::new(12345)),
+            entity(Type::Bold, 10, 5),
+        ],
+    );
+    check_parse_html(
+        "🏟 🏟<tg-emoji emoji-id=\"54321\">🏟 &lt🏟</tg-emoji>",
+        "🏟 🏟🏟 <🏟",
+        &[MessageEntity::with_custom_emoji_id(
+            Type::CustomEmoji,
+            5,
+            6,
+            CustomEmojiId::new(54321),
+        )],
+    );
+    check_parse_html(
+        "🏟 🏟<b aba   =   caba><tg-emoji emoji-id=\"1\">🏟</tg-emoji>1</b>",
+        "🏟 🏟🏟1",
+        &[
+            entity(Type::Bold, 5, 3),
+            MessageEntity::with_custom_emoji_id(Type::CustomEmoji, 5, 2, CustomEmojiId::new(1)),
+        ],
+    );
+    check_parse_html(
+        "➡️ ➡️<tg-time unix = \"12345\", format = \"r\">➡️ ➡️</tg-time><b>➡️ ➡️</b>",
+        "➡️ ➡️➡️ ➡️➡️ ➡️",
+        &[
+            MessageEntity::with_date(Type::FormattedDate, 5, 5, FormattedDate::new(12345, 1)),
+            entity(Type::Bold, 10, 5),
+        ],
+    );
+    check_parse_html(
+        "➡️ ➡️<tg-time unix = \"12345\", format = \"t\">➡️ ➡️</tg-time><b>➡️ ➡️</b>",
+        "➡️ ➡️➡️ ➡️➡️ ➡️",
+        &[
+            MessageEntity::with_date(Type::FormattedDate, 5, 5, FormattedDate::new(12345, 2)),
+            entity(Type::Bold, 10, 5),
+        ],
+    );
+    check_parse_html(
+        "➡️ ➡️<tg-time unix = \"12345\", format = \"T\">➡️ ➡️</tg-time><b>➡️ ➡️</b>",
+        "➡️ ➡️➡️ ➡️➡️ ➡️",
+        &[
+            MessageEntity::with_date(Type::FormattedDate, 5, 5, FormattedDate::new(12345, 4)),
+            entity(Type::Bold, 10, 5),
+        ],
+    );
+    check_parse_html(
+        "➡️ ➡️<tg-time unix = \"12345\", format = \"d\">➡️ ➡️</tg-time><b>➡️ ➡️</b>",
+        "➡️ ➡️➡️ ➡️➡️ ➡️",
+        &[
+            MessageEntity::with_date(Type::FormattedDate, 5, 5, FormattedDate::new(12345, 8)),
+            entity(Type::Bold, 10, 5),
+        ],
+    );
+    check_parse_html(
+        "➡️ ➡️<tg-time unix = \"12345\", format = \"D\">➡️ ➡️</tg-time><b>➡️ ➡️</b>",
+        "➡️ ➡️➡️ ➡️➡️ ➡️",
+        &[
+            MessageEntity::with_date(Type::FormattedDate, 5, 5, FormattedDate::new(12345, 16)),
+            entity(Type::Bold, 10, 5),
+        ],
+    );
+    check_parse_html(
+        "➡️ ➡️<tg-time unix = \"12345\", format = \"w\">➡️ ➡️</tg-time><b>➡️ ➡️</b>",
+        "➡️ ➡️➡️ ➡️➡️ ➡️",
+        &[
+            MessageEntity::with_date(Type::FormattedDate, 5, 5, FormattedDate::new(12345, 32)),
+            entity(Type::Bold, 10, 5),
+        ],
+    );
+    check_parse_html(
+        "➡️ ➡️<tg-time unix = \"12345\", format = \"W\">➡️ ➡️</tg-time><b>➡️ ➡️</b>",
+        "➡️ ➡️➡️ ➡️➡️ ➡️",
+        &[
+            MessageEntity::with_date(Type::FormattedDate, 5, 5, FormattedDate::new(12345, 32)),
+            entity(Type::Bold, 10, 5),
+        ],
+    );
+    check_parse_html(
+        "➡️ ➡️<tg-time unix = \"12345\", format = \"tttTTdDwW\">➡️ ➡️</tg-time><b>➡️ ➡️</b>",
+        "➡️ ➡️➡️ ➡️➡️ ➡️",
+        &[
+            MessageEntity::with_date(Type::FormattedDate, 5, 5, FormattedDate::new(12345, 62)),
+            entity(Type::Bold, 10, 5),
+        ],
+    );
+    check_parse_html_fails(
+        "➡️ ➡️<tg-time unix = \"12345\", format = \"rt\">➡️ ➡️</tg-time><b>➡️ ➡️</b>",
+        "Invalid date format used",
+    );
+    check_parse_html_fails(
+        "➡️ ➡️<tg-time unix = \"12345\", format = \"ts\">➡️ ➡️</tg-time><b>➡️ ➡️</b>",
+        "Invalid date format used",
+    );
+    check_parse_html(
+        "<blockquote   cite=\"\" askdlbas nasjdbaj nj12b3>a&lt;<pre  >b;</></>",
+        "a<b;",
+        &[entity(Type::BlockQuote, 0, 4), entity(Type::Pre, 2, 2)],
+    );
+    check_parse_html(
+        "<blockquote   expandable>a&lt;<pre  >b;</></>",
+        "a<b;",
+        &[
+            entity(Type::ExpandableBlockQuote, 0, 4),
+            entity(Type::Pre, 2, 2),
+        ],
+    );
+    check_parse_html(
+        "<blockquote   expandable   asd>a&lt;<pre  >b;</></>",
+        "a<b;",
+        &[
+            entity(Type::ExpandableBlockQuote, 0, 4),
+            entity(Type::Pre, 2, 2),
+        ],
+    );
+    check_parse_html(
+        "<blockquote   expandable=false>a&lt;<pre  >b;</></>",
+        "a<b;",
+        &[
+            entity(Type::ExpandableBlockQuote, 0, 4),
+            entity(Type::Pre, 2, 2),
+        ],
     );
 }
 

@@ -24,8 +24,13 @@ use crate::tdlib::user_id::UserId;
 use crate::tdlib::user_manager::UserManager;
 use crate::tdutils::algorithm::{combine, remove_if};
 use crate::tdutils::status::{Result, Status};
-use crate::tdutils::strings::is_space;
-use crate::tdutils::utf8::{check_utf8, is_utf8_character_first_code_unit, utf8_utf16_length};
+use crate::tdutils::strings::{
+    begins_with, hex_to_int, is_alnum, is_alpha, is_digit, is_hex_digit, is_space, to_integer,
+    to_integer_safe, to_lower_slice,
+};
+use crate::tdutils::utf8::{
+    append_utf8_character_unsafe, check_utf8, is_utf8_character_first_code_unit, utf8_utf16_length,
+};
 
 // Ported from td/telegram/MessageEntity.h, MessageEntity::Type.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1318,6 +1323,570 @@ pub(crate) fn parse_markdown_v2(
     sort_entities(&mut entities, recorder);
 
     text.truncate(result_size);
+    Ok(entities)
+}
+
+// Ported from td/telegram/MessageEntity.cpp, decode_html_entity().
+fn decode_html_entity(text: &[u8], pos: &mut usize) -> u32 {
+    let mut end_pos = pos.wrapping_add(1);
+    let mut res: u32 = 0;
+    if c_str_at(text, pos.wrapping_add(1)) == b'#' {
+        end_pos = end_pos.wrapping_add(1);
+        if c_str_at(text, pos.wrapping_add(2)) == b'x'
+            || c_str_at(text, pos.wrapping_add(2)) == b'X'
+        {
+            end_pos = end_pos.wrapping_add(1);
+            while is_hex_digit(c_str_at(text, end_pos)) {
+                res = res
+                    .wrapping_mul(16)
+                    .wrapping_add(hex_to_int(c_str_at(text, end_pos)).unsigned_abs());
+                end_pos = end_pos.wrapping_add(1);
+            }
+        } else {
+            while is_digit(c_str_at(text, end_pos)) {
+                res = res
+                    .wrapping_mul(10)
+                    .wrapping_add(u32::from(c_str_at(text, end_pos)))
+                    .wrapping_sub(u32::from(b'0'));
+                end_pos = end_pos.wrapping_add(1);
+            }
+        }
+        if res == 0 || res >= 0x10ffff || end_pos.wrapping_sub(*pos) >= 10 {
+            return 0;
+        }
+    } else {
+        while is_alpha(c_str_at(text, end_pos)) {
+            end_pos = end_pos.wrapping_add(1);
+        }
+        let entity = text.get(pos.wrapping_add(1)..end_pos).unwrap_or_default();
+        if entity == b"lt" {
+            res = u32::from(b'<');
+        } else if entity == b"gt" {
+            res = u32::from(b'>');
+        } else if entity == b"amp" {
+            res = u32::from(b'&');
+        } else if entity == b"quot" {
+            res = u32::from(b'"');
+        } else {
+            return 0;
+        }
+    }
+
+    if c_str_at(text, end_pos) == b';' {
+        *pos = end_pos.wrapping_add(1);
+    } else {
+        *pos = end_pos;
+    }
+    res
+}
+
+// Ported from td/telegram/MessageEntity.cpp, parse_html().
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the port has no caller outside the tests yet")
+)]
+pub(crate) fn parse_html(
+    text: &mut Vec<u8>,
+    recorder: &mut Recorder,
+) -> Result<Vec<MessageEntity>> {
+    // Ported from td/telegram/MessageEntity.cpp, EntityInfo in parse_html().
+    struct EntityInfo {
+        tag_name: Vec<u8>,
+        argument: Vec<u8>,
+        date: i32,
+        entity_offset: i32,
+        entity_begin_pos: usize,
+    }
+
+    // The parse rewrites the text where it reads it, as upstream's does, so a
+    // decoded character goes over the text at the write position.
+    let write_utf8_character = |text: &mut Vec<u8>, pos: &mut usize, code: u32| {
+        let mut character = Vec::new();
+        append_utf8_character_unsafe(&mut character, code);
+        for byte in character {
+            if let Some(slot) = text.get_mut(*pos) {
+                *slot = byte;
+            }
+            *pos = pos.wrapping_add(1);
+        }
+    };
+
+    let str_size = text.len();
+    let mut result_size: usize = 0;
+
+    let mut entities: Vec<MessageEntity> = Vec::new();
+    let mut utf16_offset: i32 = 0;
+    let mut need_recheck_utf8 = false;
+
+    let mut nested_entities: Vec<EntityInfo> = Vec::new();
+
+    let mut i: usize = 0;
+    while i < str_size {
+        'body: {
+            let c = c_str_at(text, i);
+            if c == b'&' {
+                let code = decode_html_entity(text, &mut i);
+                if code != 0 {
+                    i = i.wrapping_sub(1);
+                    utf16_offset = utf16_offset
+                        .wrapping_add(1)
+                        .wrapping_add(i32::from(code > 0xffff));
+                    if (0xd800..=0xdfff).contains(&code) {
+                        need_recheck_utf8 = true;
+                    }
+                    write_utf8_character(text, &mut result_size, code);
+                    break 'body;
+                }
+            }
+            if c != b'<' {
+                if is_utf8_character_first_code_unit(c) {
+                    // A character of four bytes takes a surrogate pair.
+                    utf16_offset = utf16_offset
+                        .wrapping_add(1)
+                        .wrapping_add(i32::from(c >= 0xf0));
+                }
+                if let Some(slot) = text.get_mut(result_size) {
+                    *slot = c;
+                }
+                result_size = result_size.wrapping_add(1);
+                break 'body;
+            }
+
+            let begin_pos = i;
+            i = i.wrapping_add(1);
+            if c_str_at(text, i) != b'/' {
+                while !is_space(c_str_at(text, i)) && c_str_at(text, i) != b'>' {
+                    i = i.wrapping_add(1);
+                }
+                if c_str_at(text, i) == 0 {
+                    return Err(Status::error(
+                        400,
+                        format!("Unclosed start tag at byte offset {begin_pos}"),
+                    ));
+                }
+
+                let tag_name =
+                    to_lower_slice(text.get(begin_pos.wrapping_add(1)..i).unwrap_or_default());
+                if !matches!(
+                    tag_name.as_slice(),
+                    b"a" | b"b"
+                        | b"strong"
+                        | b"i"
+                        | b"em"
+                        | b"s"
+                        | b"strike"
+                        | b"del"
+                        | b"u"
+                        | b"ins"
+                        | b"tg-spoiler"
+                        | b"tg-emoji"
+                        | b"tg-time"
+                        | b"span"
+                        | b"pre"
+                        | b"code"
+                        | b"blockquote"
+                ) {
+                    return Err(Status::error(
+                        400,
+                        [
+                            b"Unsupported start tag \"".as_slice(),
+                            &tag_name,
+                            format!("\" at byte offset {begin_pos}").as_bytes(),
+                        ]
+                        .concat(),
+                    ));
+                }
+
+                let mut argument = Vec::new();
+                let mut date: i32 = 0;
+                while c_str_at(text, i) != b'>' {
+                    while c_str_at(text, i) != 0 && is_space(c_str_at(text, i)) {
+                        i = i.wrapping_add(1);
+                    }
+                    if c_str_at(text, i) == b'>' {
+                        break;
+                    }
+                    let attribute_begin_pos = i;
+                    while !is_space(c_str_at(text, i))
+                        && c_str_at(text, i) != b'='
+                        && c_str_at(text, i) != b'>'
+                        && c_str_at(text, i) != b'/'
+                        && c_str_at(text, i) != b'"'
+                        && c_str_at(text, i) != b'\''
+                    {
+                        i = i.wrapping_add(1);
+                    }
+                    let attribute_name = attribute_begin_pos..i;
+                    if attribute_name.is_empty() {
+                        return Err(Status::error(
+                            400,
+                            [
+                                b"Empty attribute name in the tag \"".as_slice(),
+                                &tag_name,
+                                format!("\" at byte offset {begin_pos}").as_bytes(),
+                            ]
+                            .concat(),
+                        ));
+                    }
+                    while c_str_at(text, i) != 0 && is_space(c_str_at(text, i)) {
+                        i = i.wrapping_add(1);
+                    }
+                    if c_str_at(text, i) != b'=' {
+                        if c_str_at(text, i) == 0 {
+                            return Err(Status::error(
+                                400,
+                                [
+                                    b"Unclosed start tag \"".as_slice(),
+                                    &tag_name,
+                                    format!("\" at byte offset {begin_pos}").as_bytes(),
+                                ]
+                                .concat(),
+                            ));
+                        }
+                        if tag_name == b"blockquote"
+                            && text.get(attribute_name) == Some(b"expandable".as_slice())
+                        {
+                            argument = b"1".to_vec();
+                        }
+                        continue;
+                    }
+                    i = i.wrapping_add(1);
+                    while c_str_at(text, i) != 0 && is_space(c_str_at(text, i)) {
+                        i = i.wrapping_add(1);
+                    }
+                    if c_str_at(text, i) == 0 {
+                        return Err(Status::error(
+                            400,
+                            [
+                                b"Unclosed start tag \"".as_slice(),
+                                &tag_name,
+                                format!("\" at byte offset {begin_pos}").as_bytes(),
+                            ]
+                            .concat(),
+                        ));
+                    }
+
+                    let attribute_value;
+                    if c_str_at(text, i) != b'\'' && c_str_at(text, i) != b'"' {
+                        let token_begin_pos = i;
+                        while is_alnum(c_str_at(text, i))
+                            || c_str_at(text, i) == b'.'
+                            || c_str_at(text, i) == b'-'
+                        {
+                            i = i.wrapping_add(1);
+                        }
+                        attribute_value =
+                            to_lower_slice(text.get(token_begin_pos..i).unwrap_or_default());
+
+                        if !is_space(c_str_at(text, i)) && c_str_at(text, i) != b'>' {
+                            return Err(Status::error(
+                                400,
+                                format!(
+                                    "Unexpected end of name token at byte offset {token_begin_pos}"
+                                ),
+                            ));
+                        }
+                    } else {
+                        let end_character = c_str_at(text, i);
+                        i = i.wrapping_add(1);
+                        let mut attribute_end = i;
+                        let attribute_begin = attribute_end;
+                        while c_str_at(text, i) != end_character && c_str_at(text, i) != 0 {
+                            if c_str_at(text, i) == b'&' {
+                                let code = decode_html_entity(text, &mut i);
+                                if code != 0 {
+                                    write_utf8_character(text, &mut attribute_end, code);
+                                    continue;
+                                }
+                            }
+                            let current = c_str_at(text, i);
+                            if let Some(slot) = text.get_mut(attribute_end) {
+                                *slot = current;
+                            }
+                            attribute_end = attribute_end.wrapping_add(1);
+                            i = i.wrapping_add(1);
+                        }
+                        if c_str_at(text, i) == end_character {
+                            i = i.wrapping_add(1);
+                        }
+                        attribute_value = text
+                            .get(attribute_begin..attribute_end)
+                            .unwrap_or_default()
+                            .to_vec();
+                    }
+                    if c_str_at(text, i) == 0 {
+                        return Err(Status::error(
+                            400,
+                            format!("Unclosed start tag at byte offset {begin_pos}"),
+                        ));
+                    }
+
+                    let attribute_name = text.get(attribute_name).unwrap_or_default();
+                    if tag_name == b"a" && attribute_name == b"href" {
+                        argument = attribute_value;
+                    } else if tag_name == b"code"
+                        && attribute_name == b"class"
+                        && begins_with(&attribute_value, b"language-")
+                    {
+                        argument = attribute_value.get(9..).unwrap_or_default().to_vec();
+                    } else if tag_name == b"span"
+                        && attribute_name == b"class"
+                        && begins_with(&attribute_value, b"tg-")
+                    {
+                        argument = attribute_value.get(3..).unwrap_or_default().to_vec();
+                    } else if tag_name == b"tg-emoji" && attribute_name == b"emoji-id" {
+                        argument = attribute_value;
+                    } else if tag_name == b"blockquote" && attribute_name == b"expandable" {
+                        argument = b"1".to_vec();
+                    } else if tag_name == b"tg-time" && attribute_name == b"unix" {
+                        date = to_integer::<i32>(&attribute_value);
+                    } else if tag_name == b"tg-time" && attribute_name == b"format" {
+                        argument = attribute_value;
+                    }
+                }
+
+                if tag_name == b"span" && argument != b"spoiler" {
+                    return Err(Status::error(
+                        400,
+                        format!(
+                            "Tag \"span\" must have class \"tg-spoiler\" at byte offset {begin_pos}"
+                        ),
+                    ));
+                }
+
+                nested_entities.push(EntityInfo {
+                    tag_name,
+                    argument,
+                    date,
+                    entity_offset: utf16_offset,
+                    entity_begin_pos: result_size,
+                });
+            } else {
+                if nested_entities.is_empty() {
+                    return Err(Status::error(
+                        400,
+                        format!("Unexpected end tag at byte offset {begin_pos}"),
+                    ));
+                }
+
+                while !is_space(c_str_at(text, i)) && c_str_at(text, i) != b'>' {
+                    i = i.wrapping_add(1);
+                }
+                let end_tag_name =
+                    to_lower_slice(text.get(begin_pos.wrapping_add(2)..i).unwrap_or_default());
+                while is_space(c_str_at(text, i)) && c_str_at(text, i) != 0 {
+                    i = i.wrapping_add(1);
+                }
+                if c_str_at(text, i) != b'>' {
+                    return Err(Status::error(
+                        400,
+                        format!("Unclosed end tag at byte offset {begin_pos}"),
+                    ));
+                }
+
+                let Some(back) = nested_entities.last_mut() else {
+                    break 'body;
+                };
+                let tag_name = back.tag_name.as_slice();
+                if !end_tag_name.is_empty() && end_tag_name != tag_name {
+                    return Err(Status::error(
+                        400,
+                        [
+                            format!("Unmatched end tag at byte offset {begin_pos}, expected \"</")
+                                .as_bytes(),
+                            tag_name,
+                            b">\", found \"</",
+                            &end_tag_name,
+                            b">\"",
+                        ]
+                        .concat(),
+                    ));
+                }
+
+                if utf16_offset > back.entity_offset {
+                    let entity_offset = back.entity_offset;
+                    let entity_length = utf16_offset.wrapping_sub(entity_offset);
+                    if tag_name == b"i" || tag_name == b"em" {
+                        entities.push(MessageEntity::new(
+                            Type::Italic,
+                            entity_offset,
+                            entity_length,
+                            Vec::new(),
+                        ));
+                    } else if tag_name == b"b" || tag_name == b"strong" {
+                        entities.push(MessageEntity::new(
+                            Type::Bold,
+                            entity_offset,
+                            entity_length,
+                            Vec::new(),
+                        ));
+                    } else if tag_name == b"s" || tag_name == b"strike" || tag_name == b"del" {
+                        entities.push(MessageEntity::new(
+                            Type::Strikethrough,
+                            entity_offset,
+                            entity_length,
+                            Vec::new(),
+                        ));
+                    } else if tag_name == b"u" || tag_name == b"ins" {
+                        entities.push(MessageEntity::new(
+                            Type::Underline,
+                            entity_offset,
+                            entity_length,
+                            Vec::new(),
+                        ));
+                    } else if tag_name == b"tg-spoiler"
+                        || (tag_name == b"span" && back.argument == b"spoiler")
+                    {
+                        entities.push(MessageEntity::new(
+                            Type::Spoiler,
+                            entity_offset,
+                            entity_length,
+                            Vec::new(),
+                        ));
+                    } else if tag_name == b"tg-emoji" {
+                        let r_document_id = to_integer_safe::<i64>(&back.argument);
+                        let document_id = match r_document_id {
+                            Ok(document_id) if document_id != 0 => document_id,
+                            _ => {
+                                return Err(Status::error(
+                                    400,
+                                    "Invalid custom emoji identifier specified",
+                                ));
+                            }
+                        };
+                        entities.push(MessageEntity::with_custom_emoji_id(
+                            Type::CustomEmoji,
+                            entity_offset,
+                            entity_length,
+                            CustomEmojiId::new(document_id),
+                        ));
+                    } else if tag_name == b"tg-time" {
+                        let formatted_date = FormattedDate::get_formatted_date_from_format(
+                            back.date,
+                            &back.argument,
+                        )?;
+                        if back.date > 0 {
+                            entities.push(MessageEntity::with_date(
+                                Type::FormattedDate,
+                                entity_offset,
+                                entity_length,
+                                formatted_date,
+                            ));
+                        }
+                    } else if tag_name == b"a" {
+                        let mut url = mem::take(&mut back.argument);
+                        if url.is_empty() {
+                            // Each link that takes its text copies it here,
+                            // and links nest without limit, so the work grows
+                            // with their depth times the text's length,
+                            // quadratic under the server's 32,768-byte cap.
+                            url = text
+                                .get(back.entity_begin_pos..result_size)
+                                .unwrap_or_default()
+                                .to_vec();
+                        }
+                        let user_id = get_link_user_id(&url);
+                        if user_id.is_valid() {
+                            entities.push(MessageEntity::with_user_id(
+                                entity_offset,
+                                entity_length,
+                                user_id,
+                            ));
+                        } else {
+                            url = get_checked_link(&url, false, false, recorder);
+                            if !url.is_empty() {
+                                entities.push(MessageEntity::new(
+                                    Type::TextUrl,
+                                    entity_offset,
+                                    entity_length,
+                                    url,
+                                ));
+                            }
+                        }
+                    } else if tag_name == b"pre" {
+                        if let Some(last) = entities.last_mut().filter(|last| {
+                            last.r#type == Type::Code
+                                && last.offset == entity_offset
+                                && last.length == entity_length
+                                && !last.argument.is_empty()
+                        }) {
+                            last.r#type = Type::PreCode;
+                        } else {
+                            entities.push(MessageEntity::new(
+                                Type::Pre,
+                                entity_offset,
+                                entity_length,
+                                Vec::new(),
+                            ));
+                        }
+                    } else if tag_name == b"code" {
+                        if let Some(last) = entities.last_mut().filter(|last| {
+                            last.r#type == Type::Pre
+                                && last.offset == entity_offset
+                                && last.length == entity_length
+                                && !back.argument.is_empty()
+                        }) {
+                            last.r#type = Type::PreCode;
+                            last.argument = mem::take(&mut back.argument);
+                        } else {
+                            entities.push(MessageEntity::new(
+                                Type::Code,
+                                entity_offset,
+                                entity_length,
+                                mem::take(&mut back.argument),
+                            ));
+                        }
+                    } else if tag_name == b"blockquote" {
+                        if !back.argument.is_empty() {
+                            entities.push(MessageEntity::new(
+                                Type::ExpandableBlockQuote,
+                                entity_offset,
+                                entity_length,
+                                Vec::new(),
+                            ));
+                        } else {
+                            entities.push(MessageEntity::new(
+                                Type::BlockQuote,
+                                entity_offset,
+                                entity_length,
+                                Vec::new(),
+                            ));
+                        }
+                    }
+                }
+                nested_entities.pop();
+            }
+        }
+        i = i.wrapping_add(1);
+    }
+    if let Some(back) = nested_entities.last() {
+        return Err(Status::error(
+            400,
+            [
+                b"Can't find end tag corresponding to start tag \"".as_slice(),
+                &back.tag_name,
+                b"\"",
+            ]
+            .concat(),
+        ));
+    }
+
+    for entity in &mut entities {
+        if entity.r#type == Type::Code && !entity.argument.is_empty() {
+            entity.argument.clear();
+        }
+    }
+
+    sort_entities(&mut entities, recorder);
+
+    text.truncate(result_size);
+    if need_recheck_utf8 && !check_utf8(text) {
+        return Err(Status::error(
+            400,
+            "Text contains invalid Unicode characters after decoding HTML entities, check for \
+             unmatched surrogate code units",
+        ));
+    }
     Ok(entities)
 }
 

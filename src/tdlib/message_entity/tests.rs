@@ -822,10 +822,11 @@ fn parse_markdown_refuses_an_entity_without_its_end() {
 }
 
 #[test]
-fn both_parsers_keep_invalid_utf8_counting_each_first_code_unit() {
+fn each_parser_keeps_invalid_utf8_counting_each_first_code_unit() {
     let cases: &[(&str, Parser, &[u8], Type)] = &[
         ("Markdown", parse_markdown, b"\xff_\xfe_", Type::Italic),
         ("MarkdownV2", parse_markdown_v2, b"\xff*\xfe*", Type::Bold),
+        ("HTML", parse_html, b"\xff<u>\xfe</u>", Type::Underline),
     ];
     for (case, parser, text, r#type) in cases {
         let (parsed, entities, _) = parse(*parser, text);
@@ -925,43 +926,517 @@ fn parse_markdown_v2_reads_styles_nested_to_the_servers_cap() {
 }
 
 #[test]
-fn parse_markdown_v2_copies_a_links_text_at_each_level_it_nests() {
+fn parse_html_decodes_a_character_reference_within_its_limits_alone() {
+    type Case = (
+        &'static str,
+        &'static [u8],
+        &'static [u8],
+        Vec<MessageEntity>,
+    );
+
+    let cases: &[Case] = &[
+        (
+            "the greatest code it decodes, in nine bytes",
+            b"&#1114110;",
+            "\u{10fffe}".as_bytes(),
+            vec![],
+        ),
+        (
+            "the same code in ten bytes, kept as text",
+            b"&#01114110;",
+            b"&#01114110;",
+            vec![],
+        ),
+        (
+            "the last code point, kept as text",
+            b"&#1114111;",
+            b"&#1114111;",
+            vec![],
+        ),
+        ("code 0, kept as text", b"&#0;", b"&#0;", vec![]),
+        (
+            "decimal digits past 32 bits, kept as text",
+            b"&#9999999999999999999999999999999999999999;",
+            b"&#9999999999999999999999999999999999999999;",
+            vec![],
+        ),
+        (
+            "hexadecimal digits past 32 bits, kept as text",
+            b"&#xffffffffffffffffffffffffffffffffffffffff;",
+            b"&#xffffffffffffffffffffffffffffffffffffffff;",
+            vec![],
+        ),
+        (
+            "a named reference in capitals, kept as text",
+            b"&LT;",
+            b"&LT;",
+            vec![],
+        ),
+        ("an ampersand as the last byte", b"a&", b"a&", vec![]),
+        (
+            "an ampersand in an attribute's value that starts no reference",
+            b"<a href=\"http://t.me/?a=1&b=2\">x</a>",
+            b"x",
+            vec![text_url(0, 1, b"http://t.me/?a=1&b=2")],
+        ),
+        ("a number sign as the last byte", b"&#", b"&#", vec![]),
+        (
+            "a character past U+FFFF, which takes a surrogate pair",
+            b"&#x1F600;<b>a</b>",
+            "😀a".as_bytes(),
+            vec![entity(Type::Bold, 2, 1)],
+        ),
+    ];
+    for (case, text, expected_text, expected_entities) in cases {
+        let (parsed, entities, _) = parse(parse_html, text);
+        assert_eq!(
+            (parsed.as_slice(), &entities),
+            (*expected_text, expected_entities),
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn parse_html_checks_utf8_again_only_after_decoding_a_surrogate_in_the_text() {
+    type Case = (
+        &'static str,
+        &'static [u8],
+        &'static [u8],
+        Vec<MessageEntity>,
+    );
+
+    let accepted: &[Case] = &[
+        (
+            "invalid UTF-8 beside a decoded character",
+            b"\xff&amp;",
+            b"\xff&",
+            vec![],
+        ),
+        (
+            "a surrogate decoded in an attribute's value",
+            b"<pre><code class=\"language-&#xd800;\">a</code></pre>",
+            b"a",
+            vec![MessageEntity::new(
+                Type::PreCode,
+                0,
+                1,
+                b"\xed\xa0\x80".to_vec(),
+            )],
+        ),
+    ];
+    for (case, text, expected_text, expected_entities) in accepted {
+        let (parsed, entities, _) = parse(parse_html, text);
+        assert_eq!(
+            (parsed.as_slice(), &entities),
+            (*expected_text, expected_entities),
+            "{case}"
+        );
+    }
+
+    let mut text = b"&#xd83d;&#xde00;".to_vec();
+    let err = parse_html(&mut text, &mut Recorder::default()).expect_err("a surrogate pair");
+    assert_eq!(
+        (err.code(), err.message()),
+        (
+            400,
+            b"Text contains invalid Unicode characters after decoding HTML entities, check \
+              for unmatched surrogate code units"
+                .as_slice()
+        )
+    );
+}
+
+#[test]
+fn parse_html_reads_a_nul_byte_inside_a_tag_as_the_texts_end() {
+    let (parsed, entities, _) = parse(parse_html, b"a\0<b>b</b>");
+    assert_eq!(
+        (parsed.as_slice(), entities),
+        (b"a\0b".as_slice(), vec![entity(Type::Bold, 2, 1)])
+    );
+
+    let refused: &[(&str, &[u8], &str)] = &[
+        (
+            "a start tag's name",
+            b"<b\0>a</b>",
+            "Unclosed start tag at byte offset 0",
+        ),
+        (
+            "an attribute's name",
+            b"<i a\0>b</i>",
+            "Unclosed start tag \"i\" at byte offset 0",
+        ),
+        (
+            "an attribute's value",
+            b"<a href=\"x\0y\">a</a>",
+            "Unclosed start tag at byte offset 0",
+        ),
+        (
+            "an end tag",
+            b"<b>a</b\0>",
+            "Unclosed end tag at byte offset 4",
+        ),
+    ];
+    for (case, text, message) in refused {
+        let mut text = text.to_vec();
+        let err = parse_html(&mut text, &mut Recorder::default()).expect_err(case);
+        assert_eq!(
+            (err.code(), err.message()),
+            (400, message.as_bytes()),
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn parse_html_folds_the_case_of_tag_names_and_unquoted_values_alone() {
+    type Case = (
+        &'static str,
+        &'static [u8],
+        &'static [u8],
+        Vec<MessageEntity>,
+    );
+
+    let accepted: &[Case] = &[
+        (
+            "a tag's name in capitals",
+            b"<B>a</B>",
+            b"a",
+            vec![entity(Type::Bold, 0, 1)],
+        ),
+        (
+            "a class in capitals without quotes",
+            b"<span class=TG-SPOILER>a</span>",
+            b"a",
+            vec![entity(Type::Spoiler, 0, 1)],
+        ),
+        (
+            "a format in capitals without quotes",
+            b"<tg-time unix=1 format=T>a</tg-time>",
+            b"a",
+            vec![MessageEntity::with_date(
+                Type::FormattedDate,
+                0,
+                1,
+                FormattedDate::new(1, 2),
+            )],
+        ),
+        (
+            "a format in capitals in quotes",
+            b"<tg-time unix=1 format=\"T\">a</tg-time>",
+            b"a",
+            vec![MessageEntity::with_date(
+                Type::FormattedDate,
+                0,
+                1,
+                FormattedDate::new(1, 4),
+            )],
+        ),
+        (
+            "an attribute's name in capitals, which a link ignores",
+            b"<a HREF=t.me>telegram.org</a>",
+            b"telegram.org",
+            vec![text_url(0, 12, b"http://telegram.org/")],
+        ),
+        (
+            "expandable in capitals, which a quote ignores",
+            b"<blockquote EXPANDABLE>a</blockquote>",
+            b"a",
+            vec![entity(Type::BlockQuote, 0, 1)],
+        ),
+    ];
+    for (case, text, expected_text, expected_entities) in accepted {
+        let (parsed, entities, _) = parse(parse_html, text);
+        assert_eq!(
+            (parsed.as_slice(), &entities),
+            (*expected_text, expected_entities),
+            "{case}"
+        );
+    }
+
+    let refused: &[(&str, &[u8], &[u8])] = &[
+        (
+            "a class in capitals in quotes",
+            b"<span class=\"TG-SPOILER\">a</span>",
+            b"Tag \"span\" must have class \"tg-spoiler\" at byte offset 0",
+        ),
+        (
+            "a tag's name past ASCII, quoted as it is",
+            "<É>a</É>".as_bytes(),
+            "Unsupported start tag \"É\" at byte offset 0".as_bytes(),
+        ),
+    ];
+    for (case, text, message) in refused {
+        let mut text = text.to_vec();
+        let err = parse_html(&mut text, &mut Recorder::default()).expect_err(case);
+        assert_eq!((err.code(), err.message()), (400, *message), "{case}");
+    }
+}
+
+#[test]
+fn parse_html_refuses_a_custom_emoji_and_drops_a_date_past_its_limits() {
+    let accepted: &[(&str, &[u8], Vec<MessageEntity>)] = &[
+        (
+            "a custom emoji of ID 1",
+            b"<tg-emoji emoji-id=1>a</tg-emoji>",
+            vec![MessageEntity::with_custom_emoji_id(
+                Type::CustomEmoji,
+                0,
+                1,
+                CustomEmojiId::new(1),
+            )],
+        ),
+        (
+            "a custom emoji of the greatest ID",
+            b"<tg-emoji emoji-id=9223372036854775807>a</tg-emoji>",
+            vec![MessageEntity::with_custom_emoji_id(
+                Type::CustomEmoji,
+                0,
+                1,
+                CustomEmojiId::new(i64::MAX),
+            )],
+        ),
+        (
+            "a custom emoji of a negative ID",
+            b"<tg-emoji emoji-id=-1>a</tg-emoji>",
+            vec![MessageEntity::with_custom_emoji_id(
+                Type::CustomEmoji,
+                0,
+                1,
+                CustomEmojiId::new(-1),
+            )],
+        ),
+        (
+            "a date a second past the epoch",
+            b"<tg-time unix=1>a</tg-time>",
+            vec![MessageEntity::with_date(
+                Type::FormattedDate,
+                0,
+                1,
+                FormattedDate::new(1, 0),
+            )],
+        ),
+        (
+            "the latest date",
+            b"<tg-time unix=2147483647>a</tg-time>",
+            vec![MessageEntity::with_date(
+                Type::FormattedDate,
+                0,
+                1,
+                FormattedDate::new(i32::MAX, 0),
+            )],
+        ),
+        (
+            "a date that wraps past 32 bits to a second past the epoch",
+            b"<tg-time unix=4294967297>a</tg-time>",
+            vec![MessageEntity::with_date(
+                Type::FormattedDate,
+                0,
+                1,
+                FormattedDate::new(1, 0),
+            )],
+        ),
+        (
+            "a date at the epoch, which keeps no entity",
+            b"<tg-time unix=0>a</tg-time>",
+            vec![],
+        ),
+        (
+            "a date before the epoch",
+            b"<tg-time unix=-1>a</tg-time>",
+            vec![],
+        ),
+        (
+            "a date that wraps past 32 bits below the epoch",
+            b"<tg-time unix=2147483648>a</tg-time>",
+            vec![],
+        ),
+        ("a date without its time", b"<tg-time>a</tg-time>", vec![]),
+    ];
+    for (case, text, expected) in accepted {
+        let (parsed, entities, _) = parse(parse_html, text);
+        assert_eq!(
+            (parsed.as_slice(), &entities),
+            (b"a".as_slice(), expected),
+            "{case}"
+        );
+    }
+
+    let refused: &[(&str, &[u8], &str)] = &[
+        (
+            "a custom emoji of ID 0",
+            b"<tg-emoji emoji-id=0>a</tg-emoji>",
+            "Invalid custom emoji identifier specified",
+        ),
+        (
+            "a custom emoji of an ID past 64 bits",
+            b"<tg-emoji emoji-id=9223372036854775808>a</tg-emoji>",
+            "Invalid custom emoji identifier specified",
+        ),
+        (
+            "a custom emoji without its ID",
+            b"<tg-emoji>a</tg-emoji>",
+            "Invalid custom emoji identifier specified",
+        ),
+        (
+            "an invalid format, even where no date keeps an entity",
+            b"<tg-time format=x>a</tg-time>",
+            "Invalid date format used",
+        ),
+    ];
+    for (case, text, message) in refused {
+        let mut text = text.to_vec();
+        let err = parse_html(&mut text, &mut Recorder::default()).expect_err(case);
+        assert_eq!(
+            (err.code(), err.message()),
+            (400, message.as_bytes()),
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn parse_html_checks_no_custom_emoji_or_date_of_an_empty_element() {
+    let cases: &[(&str, &[u8])] = &[
+        (
+            "a custom emoji of ID 0",
+            b"<tg-emoji emoji-id=0></tg-emoji>",
+        ),
+        (
+            "a date of an invalid format",
+            b"<tg-time unix=1 format=x></tg-time>",
+        ),
+    ];
+    for (case, text) in cases {
+        let (parsed, entities, _) = parse(parse_html, text);
+        assert_eq!(
+            (parsed.as_slice(), entities),
+            (b"".as_slice(), vec![]),
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn parse_html_reads_a_link_to_a_user_as_a_mention() {
+    let (parsed, entities, _) = parse(parse_html, b"<a href=\"tg://user?id=123\">a</a>");
+    assert_eq!(
+        (parsed.as_slice(), entities),
+        (
+            b"a".as_slice(),
+            vec![MessageEntity::with_user_id(0, 1, UserId::new(123))]
+        )
+    );
+}
+
+#[test]
+fn parse_html_reads_styles_nested_to_the_servers_cap() {
+    let kinds = [
+        (b'b', Type::Bold),
+        (b'i', Type::Italic),
+        (b's', Type::Strikethrough),
+    ];
+    let depth = 32_768 / b"<b>a</>".len();
+    let levels: Vec<(u8, Type)> = (0..depth).map(|level| kinds[level % 3]).collect();
+    let mut text: Vec<u8> = levels
+        .iter()
+        .flat_map(|&(tag, _)| [b'<', tag, b'>', b'a'])
+        .collect();
+    text.extend(b"</>".repeat(depth));
+
+    let (parsed, entities, _) = parse(parse_html, &text);
+    assert_eq!(parsed, vec![b'a'; depth]);
+    let length = i32::try_from(depth).expect("a depth under the cap");
+    let expected: Vec<MessageEntity> = (0..length)
+        .zip(&levels)
+        .map(|(level, &(_, r#type))| entity(r#type, level, length - level))
+        .collect();
+    assert_eq!(entities, expected);
+}
+
+#[test]
+fn markdown_v2_and_html_copy_a_links_text_at_each_level_it_nests() {
     // At the cap this shape is the slowest, so the test stops at a depth a
     // debug build runs at once.
     let depth = 256;
-    let text = [vec![b'['; depth], b"a\\.b".to_vec(), vec![b']'; depth]].concat();
-    let (parsed, entities, recorder) = parse(parse_markdown_v2, &text);
-    assert_eq!(parsed, b"a.b");
-    assert_eq!(entities, vec![text_url(0, 3, b"http://a.b/"); depth]);
-    assert!(recorder.events().is_empty());
-}
-
-#[test]
-fn parse_markdown_v2_raises_a_tie_where_it_sorts_two_links_over_one_text() {
-    // The bold entity closes last, so the parse sorts its entities, which it
-    // skips where they are already in order.
-    let (parsed, entities, recorder) =
-        parse(parse_markdown_v2, b"*a[[b](http://x.y)](http://z.w)*");
-    assert_eq!(parsed, b"ab");
-    assert_eq!(
-        entities,
-        vec![
-            entity(Type::Bold, 0, 2),
-            text_url(1, 1, b"http://x.y/"),
-            text_url(1, 1, b"http://z.w/"),
-        ]
-    );
-    assert!(recorder.events() == [Event::TieOrder]);
-}
-
-#[test]
-fn both_parsers_raise_a_disputed_ipv6_host_and_drop_its_link() {
-    let parsers: &[(&str, Parser)] = &[
-        ("Markdown", parse_markdown),
-        ("MarkdownV2", parse_markdown_v2),
+    let cases: &[(&str, Parser, Vec<u8>)] = &[
+        (
+            "MarkdownV2",
+            parse_markdown_v2,
+            [vec![b'['; depth], b"a\\.b".to_vec(), vec![b']'; depth]].concat(),
+        ),
+        (
+            "HTML",
+            parse_html,
+            [b"<a>".repeat(depth), b"a.b".to_vec(), b"</a>".repeat(depth)].concat(),
+        ),
     ];
-    for (case, parser) in parsers {
-        let (parsed, entities, recorder) = parse(*parser, b"[a](http://[::1%lo0]/)");
+    for (case, parser, text) in cases {
+        let (parsed, entities, recorder) = parse(*parser, text);
+        assert_eq!(parsed, b"a.b", "{case}");
+        assert_eq!(
+            entities,
+            vec![text_url(0, 3, b"http://a.b/"); depth],
+            "{case}"
+        );
+        assert!(recorder.events().is_empty(), "{case}");
+    }
+}
+
+#[test]
+fn markdown_v2_and_html_raise_a_tie_where_they_sort_two_links_over_one_text() {
+    // The bold entity closes last, so the parse sorts its entities, which it
+    // skips where they are already in order; the inner link closes first, and
+    // the sort keeps tied entities in that order.
+    type Case = (
+        &'static str,
+        Parser,
+        &'static [u8],
+        &'static [u8],
+        &'static [u8],
+    );
+
+    let cases: &[Case] = &[
+        (
+            "MarkdownV2",
+            parse_markdown_v2,
+            b"*a[[b](http://x.y)](http://z.w)*",
+            b"http://x.y/",
+            b"http://z.w/",
+        ),
+        (
+            "HTML",
+            parse_html,
+            b"<b>a<a href=\"http://x.y\"><a href=\"http://z.w\">b</a></a></b>",
+            b"http://z.w/",
+            b"http://x.y/",
+        ),
+    ];
+    for (case, parser, text, inner, outer) in cases {
+        let (parsed, entities, recorder) = parse(*parser, text);
+        assert_eq!(parsed, b"ab", "{case}");
+        assert_eq!(
+            entities,
+            vec![
+                entity(Type::Bold, 0, 2),
+                text_url(1, 1, inner),
+                text_url(1, 1, outer),
+            ],
+            "{case}"
+        );
+        assert!(recorder.events() == [Event::TieOrder], "{case}");
+    }
+}
+
+#[test]
+fn each_parser_raises_a_disputed_ipv6_host_and_drops_its_link() {
+    let cases: &[(&str, Parser, &[u8])] = &[
+        ("Markdown", parse_markdown, b"[a](http://[::1%lo0]/)"),
+        ("MarkdownV2", parse_markdown_v2, b"[a](http://[::1%lo0]/)"),
+        ("HTML", parse_html, b"<a href=\"http://[::1%lo0]/\">a</a>"),
+    ];
+    for (case, parser, text) in cases {
+        let (parsed, entities, recorder) = parse(*parser, text);
         assert_eq!(
             (parsed.as_slice(), entities),
             (b"a".as_slice(), vec![]),
