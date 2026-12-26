@@ -10,6 +10,7 @@ pub(crate) mod message_content;
 pub(crate) mod message_entity;
 pub(crate) mod messages_manager;
 pub(crate) mod option_manager;
+pub(crate) mod synchronous_requests;
 pub(crate) mod td;
 pub(crate) mod td_api;
 pub(crate) mod telegram_api;

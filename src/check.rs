@@ -167,8 +167,13 @@ fn send_message(field: &[u8], entities: &[u8]) -> Verdict {
 
     // The handler's error leaves through the server's dispatch
     // (telegram-bot-api/Client.cpp, Client::on_cmd()).
-    let input_message_content = match process_send_message_query(&query) {
+    let mut recorder = Recorder::default();
+    let input_message_content = match process_send_message_query(&query, &mut recorder) {
         Ok(input_message_content) => input_message_content,
+        // No refusal here depends on the build: a parse mode drops a link that
+        // fails its check rather than refusing the text
+        // (td/telegram/MessageEntity.cpp, parse_markdown(), parse_markdown_v2(),
+        // parse_html()), and no order of tied entities changes a refusal.
         Err(status) => return refused(&status, Vec::new()),
     };
 
@@ -177,7 +182,6 @@ fn send_message(field: &[u8], entities: &[u8]) -> Verdict {
     // Client::TdOnSendMessageCallback::on_result(); td/telegram/Td.cpp,
     // Td::send_error()).
     let td = td();
-    let mut recorder = Recorder::default();
     let dialog_id = DialogId::from(UserId::new(CHAT_USER_ID));
     let content = match process_input_message_content(
         &td,

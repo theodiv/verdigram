@@ -52,7 +52,7 @@ pub(crate) fn to_lower(c: u8) -> u8 {
 }
 
 // Ported from tdutils/td/utils/misc.h, to_lower_inplace().
-fn to_lower_inplace(slice: &mut [u8]) -> &mut [u8] {
+pub(crate) fn to_lower_inplace(slice: &mut [u8]) -> &mut [u8] {
     for c in slice.iter_mut() {
         *c = to_lower(*c);
     }
