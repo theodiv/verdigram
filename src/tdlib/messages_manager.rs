@@ -7,15 +7,18 @@
 
 use crate::runtime::Recorder;
 use crate::tdlib::dialog_id::DialogId;
+use crate::tdlib::input_message_text::process_input_message_text;
 use crate::tdlib::message_content::{
-    InputMessageContent, MessageContent, get_input_message_content, get_message_content,
-    get_message_content_object, get_message_content_text,
+    InputMessageContent, MessageContent, dup_message_content, get_input_message_content,
+    get_message_content, get_message_content_object, get_message_content_text,
 };
-use crate::tdlib::message_entity::get_message_text;
+use crate::tdlib::message_content_dup_type::MessageContentDupType;
+use crate::tdlib::message_copy_options::MessageCopyOptions;
+use crate::tdlib::message_entity::{FormattedText, get_formatted_text, get_message_text};
 use crate::tdlib::td::Td;
 use crate::tdlib::td_api;
 use crate::tdlib::telegram_api;
-use crate::tdutils::status::Result;
+use crate::tdutils::status::{Result, Status};
 
 // Ported from td/telegram/MessagesManager.h, MessagesManager::MessageInfo, with
 // its content alone.
@@ -47,6 +50,32 @@ impl Message {
             content,
         }
     }
+}
+
+// Ported from td/telegram/MessagesManager.h,
+// MessagesManager::ForwardedMessages::CopiedMessage, with its content alone.
+#[cfg_attr(not(test), expect(dead_code, reason = "no check copies a message yet"))]
+pub(crate) struct CopiedMessage {
+    pub(crate) content: MessageContent,
+}
+
+// Ported from td/telegram/MessagesManager.h,
+// MessagesManager::ForwardedMessages::ForwardedMessageContent, with its content
+// and its dup type alone.
+#[cfg_attr(not(test), expect(dead_code, reason = "no check copies a message yet"))]
+pub(crate) struct ForwardedMessageContent {
+    pub(crate) content: MessageContent,
+    pub(crate) dup_type: MessageContentDupType,
+}
+
+// Ported from td/telegram/MessagesManager.h,
+// MessagesManager::ForwardedMessages, with copied_messages,
+// forwarded_message_contents, and drop_media_captions alone.
+#[cfg_attr(not(test), expect(dead_code, reason = "no check copies a message yet"))]
+pub(crate) struct ForwardedMessages {
+    pub(crate) copied_messages: Vec<CopiedMessage>,
+    pub(crate) forwarded_message_contents: Vec<ForwardedMessageContent>,
+    pub(crate) drop_media_captions: bool,
 }
 
 // Ported from td/telegram/MessagesManager.cpp,
@@ -190,6 +219,54 @@ pub(crate) fn process_input_message_content(
 }
 
 // Ported from td/telegram/MessagesManager.cpp,
+// MessagesManager::edit_message_text(), for a bot, the text its query sends.
+#[cfg_attr(not(test), expect(dead_code, reason = "no check edits a message yet"))]
+pub(crate) fn edit_message_text(
+    td: &Td,
+    dialog_id: DialogId,
+    input_message_content: Option<td_api::InputMessageContent>,
+    recorder: &mut Recorder,
+) -> Result<FormattedText> {
+    let Some(input_message_content) = input_message_content else {
+        return Err(Status::error(400, "Can't edit message without new content"));
+    };
+    match input_message_content {
+        td_api::InputMessageContent::InputMessageText { .. } => {}
+        td_api::InputMessageContent::InputMessageAnimation { .. }
+        | td_api::InputMessageContent::InputMessageAudio { .. }
+        | td_api::InputMessageContent::InputMessageDocument { .. }
+        | td_api::InputMessageContent::InputMessagePaidMedia { .. }
+        | td_api::InputMessageContent::InputMessagePhoto { .. }
+        | td_api::InputMessageContent::InputMessageVideo { .. }
+        | td_api::InputMessageContent::InputMessageVoiceNote { .. }
+        | td_api::InputMessageContent::InputMessageWidget { .. }
+        | td_api::InputMessageContent::InputMessageSharedWidget { .. } => {
+            return Err(Status::error(
+                400,
+                "Input message content type must be inputMessageText or inputMessageRichMessage",
+            ));
+        }
+    }
+
+    let input_message_text =
+        process_input_message_text(td, dialog_id, input_message_content, false, recorder)?;
+    Ok(input_message_text.text)
+}
+
+// Ported from td/telegram/MessagesManager.cpp,
+// MessagesManager::edit_message_caption(), for a bot, the caption its query
+// sends, without the caption's position.
+#[cfg_attr(not(test), expect(dead_code, reason = "no check edits a message yet"))]
+pub(crate) fn edit_message_caption(
+    td: &Td,
+    dialog_id: DialogId,
+    input_caption: Option<td_api::FormattedText>,
+    recorder: &mut Recorder,
+) -> Result<FormattedText> {
+    get_formatted_text(td, dialog_id, input_caption, true, false, None, recorder)
+}
+
+// Ported from td/telegram/MessagesManager.cpp,
 // MessagesManager::get_message_max_media_timestamp().
 fn get_message_max_media_timestamp(m: &Message) -> i32 {
     if m.max_own_media_timestamp >= 0 {
@@ -197,6 +274,62 @@ fn get_message_max_media_timestamp(m: &Message) -> i32 {
     } else {
         m.max_reply_media_timestamp
     }
+}
+
+// Ported from td/telegram/MessagesManager.cpp,
+// MessagesManager::get_forwarded_messages(), its copy of each message's
+// content.
+#[cfg_attr(not(test), expect(dead_code, reason = "no check copies a message yet"))]
+pub(crate) fn get_forwarded_messages(
+    contents: &[MessageContent],
+    copy_options: Vec<MessageCopyOptions>,
+) -> ForwardedMessages {
+    let mut can_use_server_forward = true;
+    for copy_option in &copy_options {
+        if !copy_option.is_supported_server_side() {
+            can_use_server_forward = false;
+            break;
+        }
+    }
+
+    let mut result = ForwardedMessages {
+        copied_messages: Vec::new(),
+        forwarded_message_contents: Vec::new(),
+        drop_media_captions: can_use_server_forward
+            && copy_options
+                .first()
+                .is_some_and(|copy_option| copy_option.replace_caption),
+    };
+    for (content, copy_option) in contents.iter().zip(copy_options) {
+        // A message on Telegram's servers can be forwarded, a bot has no secret
+        // chats, and no content the port holds is a dice.
+        let need_copy = copy_option.send_copy;
+        let is_local_copy = need_copy && !can_use_server_forward;
+        let r#type = if need_copy {
+            if is_local_copy {
+                MessageContentDupType::Copy
+            } else {
+                MessageContentDupType::ServerCopy
+            }
+        } else {
+            MessageContentDupType::Forward
+        };
+        let Some(content) = dup_message_content(content, r#type, copy_option) else {
+            continue;
+        };
+
+        if is_local_copy {
+            result.copied_messages.push(CopiedMessage { content });
+        } else {
+            result
+                .forwarded_message_contents
+                .push(ForwardedMessageContent {
+                    content,
+                    dup_type: r#type,
+                });
+        }
+    }
+    result
 }
 
 #[cfg(test)]

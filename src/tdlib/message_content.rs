@@ -10,6 +10,8 @@ use crate::tdlib::dialog_id::DialogId;
 use crate::tdlib::document::{self, Document};
 use crate::tdlib::documents_manager::RemoteDocument;
 use crate::tdlib::input_message_text::process_input_message_text;
+use crate::tdlib::message_content_dup_type::MessageContentDupType;
+use crate::tdlib::message_copy_options::MessageCopyOptions;
 use crate::tdlib::message_entity::{FormattedText, get_formatted_text, get_formatted_text_object};
 use crate::tdlib::td::Td;
 use crate::tdlib::td_api;
@@ -44,63 +46,63 @@ pub(crate) struct InputMessageContent {
 }
 
 // Ported from td/telegram/MessageContent.cpp, MessageText, with the text alone.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct MessageText {
     pub(crate) text: FormattedText,
 }
 
 // Ported from td/telegram/MessageContent.cpp, MessageAnimation, with the
 // caption alone.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct MessageAnimation {
     caption: FormattedText,
 }
 
 // Ported from td/telegram/MessageContent.cpp, MessageAudio, with the caption
 // alone.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct MessageAudio {
     caption: FormattedText,
 }
 
 // Ported from td/telegram/MessageContent.cpp, MessageDocument, with the
 // caption alone.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct MessageDocument {
     caption: FormattedText,
 }
 
 // Ported from td/telegram/MessageContent.cpp, MessagePhoto, with the caption
 // alone.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct MessagePhoto {
     caption: FormattedText,
 }
 
 // Ported from td/telegram/MessageContent.cpp, MessageVideo, with the caption
 // alone.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct MessageVideo {
     caption: FormattedText,
 }
 
 // Ported from td/telegram/MessageContent.cpp, MessageVoiceNote, with the
 // caption alone.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct MessageVoiceNote {
     caption: FormattedText,
 }
 
 // Ported from td/telegram/MessageContent.cpp, MessagePaidMedia, with the
 // caption alone.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct MessagePaidMedia {
     caption: FormattedText,
 }
 
 // Ported from td/telegram/MessageContent.cpp, MessageWidget, with the caption
 // alone.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct MessageWidget {
     caption: FormattedText,
 }
@@ -277,6 +279,89 @@ pub(crate) fn get_message_content(
         }
         Some(telegram_api::MessageMedia::MessageMediaWidget) => {
             MessageContent::MessageWidget(MessageWidget { caption: message })
+        }
+    }
+}
+
+// Ported from td/telegram/MessageContent.cpp, dup_message_content().
+#[cfg_attr(not(test), expect(dead_code, reason = "no check copies a message yet"))]
+pub(crate) fn dup_message_content(
+    content: &MessageContent,
+    r#type: MessageContentDupType,
+    copy_options: MessageCopyOptions,
+) -> Option<MessageContent> {
+    let is_copy = matches!(
+        r#type,
+        MessageContentDupType::Copy | MessageContentDupType::ServerCopy
+    );
+    let replace_caption = is_copy && copy_options.replace_caption;
+    match content {
+        MessageContent::MessageAnimation(m) => {
+            let mut result = m.clone();
+            if replace_caption {
+                result.caption = copy_options.new_caption;
+            }
+            Some(MessageContent::MessageAnimation(result))
+        }
+        MessageContent::MessageAudio(m) => {
+            let mut result = m.clone();
+            if replace_caption {
+                result.caption = copy_options.new_caption;
+            }
+            Some(MessageContent::MessageAudio(result))
+        }
+        MessageContent::MessageDocument(m) => {
+            let mut result = m.clone();
+            if replace_caption {
+                result.caption = copy_options.new_caption;
+            }
+            Some(MessageContent::MessageDocument(result))
+        }
+        MessageContent::MessagePaidMedia(m) => {
+            if is_copy {
+                return None;
+            }
+            let mut result = m.clone();
+            if replace_caption {
+                result.caption = copy_options.new_caption;
+            }
+            Some(MessageContent::MessagePaidMedia(result))
+        }
+        MessageContent::MessagePhoto(m) => {
+            let mut result = m.clone();
+            if replace_caption {
+                result.caption = copy_options.new_caption;
+            }
+            Some(MessageContent::MessagePhoto(result))
+        }
+        MessageContent::MessageText(m) => {
+            // A copy keeps a bot's entities (td/telegram/MessageEntity.cpp,
+            // remove_unallowed_entities()).
+            Some(MessageContent::MessageText(m.clone()))
+        }
+        MessageContent::MessageVideo(m) => {
+            let mut result = m.clone();
+            if replace_caption {
+                result.caption = copy_options.new_caption;
+            }
+            Some(MessageContent::MessageVideo(result))
+        }
+        MessageContent::MessageVoiceNote(m) => {
+            let mut result = m.clone();
+            if replace_caption {
+                result.caption = copy_options.new_caption;
+            }
+            Some(MessageContent::MessageVoiceNote(result))
+        }
+        MessageContent::MessageWidget(m) => {
+            if is_copy {
+                return None;
+            }
+            let mut result = m.clone();
+            if replace_caption {
+                result.caption = copy_options.new_caption;
+            }
+            Some(MessageContent::MessageWidget(result))
         }
     }
 }

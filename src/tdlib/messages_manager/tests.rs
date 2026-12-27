@@ -1,7 +1,7 @@
 use super::*;
 
 use crate::tdlib::documents_manager::DocumentsManager;
-use crate::tdlib::message_content::{MessageContent, MessageText};
+use crate::tdlib::message_content::{MessageContent, MessageText, get_message_content};
 use crate::tdlib::message_entity::{FormattedText, MessageEntity, Type};
 use crate::tdlib::option_manager::OptionManager;
 use crate::tdlib::user_id::UserId;
@@ -257,6 +257,146 @@ fn process_input_message_content_refuses_with_the_pinned_codes_message() {
 }
 
 #[test]
+fn edit_message_text_refuses_no_content_or_a_content_that_is_no_text() {
+    let cases = [
+        (
+            "no content",
+            None,
+            b"Can't edit message without new content".as_slice(),
+        ),
+        (
+            "a photo",
+            Some(td_api::InputMessageContent::InputMessagePhoto {
+                caption: Some(td_api::FormattedText {
+                    text: b"a".to_vec(),
+                    entities: Vec::new(),
+                }),
+            }),
+            b"Input message content type must be inputMessageText or inputMessageRichMessage"
+                .as_slice(),
+        ),
+    ];
+    for (case, input_message_content, message) in cases {
+        let status = edit_message_text(
+            &td(),
+            dialog_id(),
+            input_message_content,
+            &mut Recorder::default(),
+        )
+        .expect_err(case);
+        assert_eq!((status.code(), status.message()), (400, message), "{case}");
+    }
+}
+
+#[test]
+fn edit_message_text_takes_a_text_past_4096_code_points() {
+    let text = "ы".repeat(4097);
+    let new_text = edit_message_text(
+        &td(),
+        dialog_id(),
+        input_message_text(text.as_bytes(), vec![]),
+        &mut Recorder::default(),
+    )
+    .expect("a text");
+
+    assert_eq!(new_text.text, text.as_bytes());
+}
+
+#[test]
+fn edit_message_caption_takes_a_blank_caption_as_empty() {
+    let caption = edit_message_caption(
+        &td(),
+        dialog_id(),
+        Some(td_api::FormattedText {
+            text: b" \n ".to_vec(),
+            entities: Vec::new(),
+        }),
+        &mut Recorder::default(),
+    )
+    .expect("a caption");
+
+    assert_eq!(text_and_entities(&caption), (b"".as_slice(), [].as_slice()));
+}
+
+#[test]
 fn a_bots_message_admits_no_media_timestamp() {
     assert_eq!(get_message_max_media_timestamp(&message(b"a", vec![])), -1);
+}
+
+fn copied_photo() -> MessageContent {
+    get_message_content(
+        &td(),
+        FormattedText {
+            text: b"old".to_vec(),
+            entities: Vec::new(),
+        },
+        Some(telegram_api::MessageMedia::MessageMediaPhoto),
+    )
+}
+
+fn copy_options(send_copy: bool, new_caption: &[u8]) -> MessageCopyOptions {
+    MessageCopyOptions {
+        send_copy,
+        replace_caption: send_copy,
+        new_caption: FormattedText {
+            text: new_caption.to_vec(),
+            entities: Vec::new(),
+        },
+    }
+}
+
+#[test]
+fn get_forwarded_messages_leaves_a_copy_with_an_empty_caption_to_the_servers() {
+    let forwarded = get_forwarded_messages(&[copied_photo()], vec![copy_options(true, b"")]);
+
+    assert!(forwarded.copied_messages.is_empty());
+    let [server_copy] = forwarded.forwarded_message_contents.as_slice() else {
+        panic!("one server copy");
+    };
+    assert_eq!(server_copy.dup_type, MessageContentDupType::ServerCopy);
+    assert!(forwarded.drop_media_captions);
+}
+
+#[test]
+fn get_forwarded_messages_copies_a_message_with_a_new_caption_itself() {
+    let forwarded = get_forwarded_messages(&[copied_photo()], vec![copy_options(true, b"a")]);
+
+    assert!(forwarded.forwarded_message_contents.is_empty());
+    let [copy] = forwarded.copied_messages.as_slice() else {
+        panic!("one local copy");
+    };
+    assert_eq!(
+        get_message_content_text(&copy.content).map(|caption| caption.text.as_slice()),
+        Some(b"a".as_slice())
+    );
+    assert!(!forwarded.drop_media_captions);
+}
+
+#[test]
+fn get_forwarded_messages_forwards_a_message_it_does_not_copy() {
+    let forwarded = get_forwarded_messages(&[copied_photo()], vec![copy_options(false, b"")]);
+
+    assert!(forwarded.copied_messages.is_empty());
+    let [forward] = forwarded.forwarded_message_contents.as_slice() else {
+        panic!("one forward");
+    };
+    assert_eq!(forward.dup_type, MessageContentDupType::Forward);
+    assert_eq!(
+        get_message_content_text(&forward.content).map(|caption| caption.text.as_slice()),
+        Some(b"old".as_slice())
+    );
+    assert!(!forwarded.drop_media_captions);
+}
+
+#[test]
+fn get_forwarded_messages_skips_a_content_it_cannot_copy() {
+    let paid_media = get_message_content(
+        &td(),
+        FormattedText::default(),
+        Some(telegram_api::MessageMedia::MessageMediaPaidMedia),
+    );
+    let forwarded = get_forwarded_messages(&[paid_media], vec![copy_options(true, b"a")]);
+
+    assert!(forwarded.copied_messages.is_empty());
+    assert!(forwarded.forwarded_message_contents.is_empty());
 }
