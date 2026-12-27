@@ -52,13 +52,47 @@ fn on_update_sent_text_message_reads_the_text_back_with_the_servers_entities() {
         }],
         &mut Recorder::default(),
     );
-    let text = get_message_content_text(&m.content);
+    let text = get_message_content_text(&m.content).expect("a text");
     assert_eq!(
         (text.text.as_slice(), text.entities.as_slice()),
         (
             b"ab".as_slice(),
             [MessageEntity::new(Type::Bold, 0, 1, Vec::new())].as_slice()
         )
+    );
+}
+
+#[test]
+fn on_update_sent_text_message_leaves_a_content_that_is_no_text() {
+    let content = process_input_message_content(
+        &td(),
+        dialog_id(),
+        Some(td_api::InputMessageContent::InputMessagePhoto {
+            caption: Some(td_api::FormattedText {
+                text: b"a".to_vec(),
+                entities: Vec::new(),
+            }),
+        }),
+        &mut Recorder::default(),
+    )
+    .expect("a photo");
+    let mut m = Message::new(content.content);
+
+    on_update_sent_text_message(
+        &td(),
+        &mut m,
+        vec![telegram_api::MessageEntity::MessageEntityBold {
+            offset: 0,
+            length: 1,
+        }],
+        &mut Recorder::default(),
+    );
+
+    assert!(matches!(m.content, MessageContent::MessagePhoto(_)));
+    let caption = get_message_content_text(&m.content).expect("a caption");
+    assert_eq!(
+        (caption.text.as_slice(), caption.entities.as_slice()),
+        (b"a".as_slice(), [].as_slice())
     );
 }
 
@@ -100,7 +134,9 @@ fn process_input_message_content_keeps_the_fixed_text_and_its_entities() {
     )
     .expect("a text");
 
-    let MessageContent::MessageText(message_text) = content.content;
+    let MessageContent::MessageText(message_text) = content.content else {
+        panic!("a text's content");
+    };
     assert_eq!(message_text.text.text, b"ab");
     assert_eq!(
         message_text.text.entities,

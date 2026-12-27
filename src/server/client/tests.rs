@@ -8,7 +8,10 @@ fn read(text: &[u8], entities: &str) -> Result<Vec<Option<td_api::TextEntity>>> 
         ],
     };
     let td_api::InputMessageContent::InputMessageText { text } =
-        process_send_message_query(&query, &mut Recorder::default())?;
+        process_send_message_query(&query, &mut Recorder::default())?
+    else {
+        panic!("a text's content");
+    };
     Ok(text.expect("a formatted text").entities)
 }
 
@@ -142,6 +145,61 @@ fn store_writes_no_text_and_no_entities_for_a_message_without_content() {
 }
 
 #[test]
+fn store_writes_each_captioned_medias_caption_and_its_entities() {
+    let caption = || {
+        Some(td_api::FormattedText {
+            text: b"a".to_vec(),
+            entities: vec![entity(0, 1, TextEntityType::TextEntityTypeBold)],
+        })
+    };
+    let contents = [
+        td_api::MessageContent::MessageAnimation { caption: caption() },
+        td_api::MessageContent::MessageAudio { caption: caption() },
+        td_api::MessageContent::MessageDocument { caption: caption() },
+        td_api::MessageContent::MessagePaidMedia { caption: caption() },
+        td_api::MessageContent::MessagePhoto { caption: caption() },
+        td_api::MessageContent::MessageVideo { caption: caption() },
+        td_api::MessageContent::MessageVoiceNote { caption: caption() },
+        td_api::MessageContent::MessageWidget { caption: caption() },
+    ];
+
+    for content in contents {
+        let message = td_api::Message {
+            content: Some(content),
+        };
+        assert_eq!(
+            JsonMessage { message: &message }.store(),
+            (
+                b"a".as_slice(),
+                Some(vec![JsonEntity {
+                    offset: 0,
+                    length: 1,
+                    r#type: b"bold",
+                    ..JsonEntity::default()
+                }])
+            ),
+            "{message:?}"
+        );
+    }
+}
+
+#[test]
+fn store_writes_neither_an_empty_caption_nor_its_entities() {
+    let message = td_api::Message {
+        content: Some(td_api::MessageContent::MessagePhoto {
+            caption: Some(td_api::FormattedText {
+                text: Vec::new(),
+                entities: vec![entity(0, 1, TextEntityType::TextEntityTypeBold)],
+            }),
+        }),
+    };
+    assert_eq!(
+        JsonMessage { message: &message }.store(),
+        (b"".as_slice(), None)
+    );
+}
+
+#[test]
 fn json_entity_store_names_each_type_tdlib_finds() {
     let cases = [
         ("mention", TextEntityType::TextEntityTypeMention),
@@ -247,7 +305,10 @@ fn a_parse_mode_keeps_each_carriage_return_of_the_text() {
     };
 
     let td_api::InputMessageContent::InputMessageText { text } =
-        process_send_message_query(&query, &mut Recorder::default()).expect("HTML");
+        process_send_message_query(&query, &mut Recorder::default()).expect("HTML")
+    else {
+        panic!("a text's content");
+    };
 
     assert_eq!(text.expect("a formatted text").text, b"a\rb\r\n");
 }

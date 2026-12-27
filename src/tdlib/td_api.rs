@@ -33,11 +33,24 @@ pub(crate) struct Message {
     pub(crate) content: Option<MessageContent>,
 }
 
-// Ported from td/generate/scheme/td_api.tl, MessageContent, with messageText
-// alone, without its link preview and its options.
+// Ported from td/generate/scheme/td_api.tl, MessageContent, with messageText,
+// without its link preview and its options, and each captioned media with its
+// caption alone.
+#[expect(
+    clippy::enum_variant_names,
+    reason = "each variant keeps the name of its TL constructor"
+)]
 #[cfg_attr(test, derive(Debug, PartialEq))]
 pub(crate) enum MessageContent {
     MessageText { text: Option<FormattedText> },
+    MessageAnimation { caption: Option<FormattedText> },
+    MessageAudio { caption: Option<FormattedText> },
+    MessageDocument { caption: Option<FormattedText> },
+    MessagePaidMedia { caption: Option<FormattedText> },
+    MessagePhoto { caption: Option<FormattedText> },
+    MessageVideo { caption: Option<FormattedText> },
+    MessageVoiceNote { caption: Option<FormattedText> },
+    MessageWidget { caption: Option<FormattedText> },
 }
 
 // Ported from td/generate/scheme/td_api.tl, DateTimePartPrecision.
@@ -110,9 +123,52 @@ pub(crate) enum TextEntityType {
 }
 
 // Ported from td/generate/scheme/td_api.tl, InputMessageContent, with
-// inputMessageText alone, without the link preview options and clear_draft.
+// inputMessageText, without the link preview options and clear_draft, and each
+// captioned media with its caption alone.
+#[expect(
+    clippy::enum_variant_names,
+    reason = "each variant keeps the name of its TL constructor"
+)]
 pub(crate) enum InputMessageContent {
-    InputMessageText { text: Option<FormattedText> },
+    InputMessageText {
+        text: Option<FormattedText>,
+    },
+    #[cfg_attr(not(test), expect(dead_code, reason = "no ported handler builds it"))]
+    InputMessageAnimation {
+        caption: Option<FormattedText>,
+    },
+    #[cfg_attr(not(test), expect(dead_code, reason = "no ported handler builds it"))]
+    InputMessageAudio {
+        caption: Option<FormattedText>,
+    },
+    #[cfg_attr(not(test), expect(dead_code, reason = "no ported handler builds it"))]
+    InputMessageDocument {
+        caption: Option<FormattedText>,
+    },
+    #[cfg_attr(not(test), expect(dead_code, reason = "no ported handler builds it"))]
+    InputMessagePaidMedia {
+        caption: Option<FormattedText>,
+    },
+    #[cfg_attr(not(test), expect(dead_code, reason = "no ported handler builds it"))]
+    InputMessagePhoto {
+        caption: Option<FormattedText>,
+    },
+    #[cfg_attr(not(test), expect(dead_code, reason = "no ported handler builds it"))]
+    InputMessageVideo {
+        caption: Option<FormattedText>,
+    },
+    #[cfg_attr(not(test), expect(dead_code, reason = "no ported handler builds it"))]
+    InputMessageVoiceNote {
+        caption: Option<FormattedText>,
+    },
+    #[cfg_attr(not(test), expect(dead_code, reason = "no ported handler builds it"))]
+    InputMessageWidget {
+        caption: Option<FormattedText>,
+    },
+    #[cfg_attr(not(test), expect(dead_code, reason = "no ported handler builds it"))]
+    InputMessageSharedWidget {
+        caption: Option<FormattedText>,
+    },
 }
 
 // Ported from td/generate/scheme/td_api.tl, TextParseMode.
