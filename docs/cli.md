@@ -28,19 +28,23 @@ Options:
 
 - `--method <NAME>` — the method whose field a check takes, as the Bot API's
   documentation names it, in any case of its ASCII letters, as the server
-  matches a method's name: `sendMessage`, whose field is its `text`.
+  matches a method's name: `sendMessage`, whose field is its `text`, and
+  `sendAnimation`, `sendAudio`, `sendDocument`, `sendLivePhoto`, `sendPhoto`,
+  `sendVideo`, `sendVoice`, `sendPaidMedia`, `sendWidget`, and
+  `sendSharedWidget`, whose field is their `caption`.
 - `--parse-mode <MODE>` — the parameter beside the field that names its
-  markup, `sendMessage`'s `parse_mode`, its bytes as given, in UTF-8 on Windows;
+  markup, the method's `parse_mode`, its bytes as given, in UTF-8 on Windows;
   none by default. The server matches each mode in any case of its ASCII
   letters, and with one ignores the entities. An empty mode, or `none`, leaves
   the field as it is, and the server refuses the field in any other mode, such
-  as `MarkdownV3`.
+  as `MarkdownV3`. It ignores an empty caption's mode, whatever it is, and reads
+  the caption's entities.
 - `--entities <JSON>` — the parameter beside the field that holds its entities,
-  `sendMessage`'s `entities`, its bytes as given, in UTF-8 on Windows; none by
-  default. A value that is not a JSON array leaves the field without entities,
-  as the server ignores it. The system limits an argument's length, on most
-  systems below the entities' cap, so larger entities go through
-  `--entities-file`.
+  `entities` beside a text and `caption_entities` beside a caption, its bytes as
+  given, in UTF-8 on Windows; none by default. A value that is not a JSON array
+  leaves the field without entities, as the server ignores it. The system limits
+  an argument's length, on most systems below the entities' cap, so larger
+  entities go through `--entities-file`.
 - `--entities-file <PATH>` — the file that holds the same bytes; it also accepts
   `-`, for standard input.
 - `--help`, `--version`, and `--pin` — each runs alone, so another argument
@@ -66,9 +70,9 @@ escaped as the server escapes the strings it writes, a character past ASCII as a
 `\u` escape:
 
 - An acceptance, `{"ok":true,"text":…,"entities":[…],"marks":[…]}`, holds the
-  text and the entities the bot reads back, each entity as the Bot API writes
-  it, a `text_mention`'s `user` holding its `id` alone, and none of the entities
-  the server finds in a text.
+  text and the entities the bot reads back, a caption's under the same keys,
+  each entity as the Bot API writes it, a `text_mention`'s `user` holding its
+  `id` alone, and none of the entities the server finds in a text.
 - A refusal, `{"ok":false,"error_code":…,"description":…,"marks":[…]}`, holds in
   its first three keys the error object the Bot API returns.
 
@@ -109,6 +113,8 @@ $ printf '  Hello,\r\nworld  ' | verdigram --method sendMessage
 $ printf '' | verdigram --method sendMessage; echo "exit $?"
 {"ok":false,"error_code":400,"description":"Bad Request: message text is empty","marks":[]}
 exit 65
+$ printf '' | verdigram --method sendPhoto
+{"ok":true,"text":"","entities":[],"marks":[]}
 $ printf '<b>Hello</b>, world' | verdigram --method sendMessage --parse-mode HTML
 {"ok":true,"text":"Hello, world","entities":[{"offset":0,"length":5,"type":"bold"}],"marks":[]}
 $ printf 'Hello, world!' | verdigram --method sendMessage --parse-mode MarkdownV2

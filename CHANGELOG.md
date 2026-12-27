@@ -7,6 +7,15 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Add `Method::SendAnimation`, `Method::SendAudio`, `Method::SendDocument`,
+  `Method::SendLivePhoto`, `Method::SendPhoto`, `Method::SendVideo`,
+  `Method::SendVoice`, `Method::SendPaidMedia`, `Method::SendWidget`, and
+  `Method::SendSharedWidget`, which check each media send's `caption` with its
+  `parse_mode` and `caption_entities`.
+- Add the media sends' names to `--method`, which checks each send's `caption`.
+
 ## [0.3.0] - 2026-12-27
 
 ### Added

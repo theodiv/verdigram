@@ -1,10 +1,35 @@
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use verdigram::{Method, Request, check};
 
+use crate::MEDIA_SENDS;
 use crate::support::answers::Answer;
-use crate::support::corpus;
+use crate::support::corpus::{self, Case};
 use crate::support::errors::report;
+
+type Inputs<'a> = BTreeMap<&'a str, (&'a [u8], &'a [u8], &'a [u8])>;
+
+fn inputs<'a>(cases: &'a [Case], method: &str) -> Inputs<'a> {
+    cases
+        .iter()
+        .filter(|case| case.method == method)
+        .map(|case| {
+            let stem = case
+                .name
+                .split_once('/')
+                .map_or(case.name.as_str(), |(_, stem)| stem);
+            (
+                stem,
+                (
+                    case.field.as_slice(),
+                    case.parse_mode.as_slice(),
+                    case.entities.as_slice(),
+                ),
+            )
+        })
+        .collect()
+}
 
 #[test]
 fn check_gives_each_case_of_the_corpus_the_verdict_the_reference_recorded() {
@@ -44,4 +69,27 @@ fn check_gives_each_case_of_the_corpus_the_verdict_the_reference_recorded() {
         cases.len(),
         differing.join("\n")
     );
+}
+
+#[test]
+fn each_media_sends_folder_holds_the_same_cases() {
+    let package = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let cases = corpus::read(package).unwrap_or_else(|err| panic!("{}", report(&err)));
+    let [first, others @ ..] = MEDIA_SENDS;
+    let expected = inputs(&cases, first);
+    assert!(!expected.is_empty(), "{first} holds no case");
+
+    for method in others {
+        let given = inputs(&cases, method);
+        let differing: BTreeSet<&str> = expected
+            .keys()
+            .chain(given.keys())
+            .copied()
+            .filter(|stem| expected.get(stem) != given.get(stem))
+            .collect();
+        assert!(
+            differing.is_empty(),
+            "{method} differs from {first} in {differing:?}"
+        );
+    }
 }

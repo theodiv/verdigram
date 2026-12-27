@@ -280,7 +280,6 @@ fn get_input_entities(query: &Query<'_>, field_name: &[u8]) -> JsonValue {
 }
 
 // Ported from telegram-bot-api/Client.cpp, Client::get_caption().
-#[cfg_attr(not(test), expect(dead_code, reason = "no check reads a caption yet"))]
 fn get_caption(query: &Query<'_>, recorder: &mut Recorder) -> Result<td_api::FormattedText> {
     get_formatted_text(
         query.arg(b"caption").to_vec(),
@@ -496,8 +495,7 @@ fn get_input_message_text_from_text(
 }
 
 // Ported from telegram-bot-api/Client.cpp,
-// Client::process_send_message_query(), without its flood limit, up to its
-// field.
+// Client::process_send_message_query(), its text.
 pub(crate) fn process_send_message_query(
     query: &Query<'_>,
     recorder: &mut Recorder,
@@ -507,7 +505,6 @@ pub(crate) fn process_send_message_query(
 
 // Ported from telegram-bot-api/Client.cpp,
 // Client::process_send_animation_query(), its caption.
-#[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
 pub(crate) fn process_send_animation_query(
     query: &Query<'_>,
     recorder: &mut Recorder,
@@ -520,7 +517,6 @@ pub(crate) fn process_send_animation_query(
 
 // Ported from telegram-bot-api/Client.cpp, Client::process_send_audio_query(),
 // its caption.
-#[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
 pub(crate) fn process_send_audio_query(
     query: &Query<'_>,
     recorder: &mut Recorder,
@@ -533,7 +529,6 @@ pub(crate) fn process_send_audio_query(
 
 // Ported from telegram-bot-api/Client.cpp,
 // Client::process_send_document_query(), its caption.
-#[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
 pub(crate) fn process_send_document_query(
     query: &Query<'_>,
     recorder: &mut Recorder,
@@ -546,7 +541,6 @@ pub(crate) fn process_send_document_query(
 
 // Ported from telegram-bot-api/Client.cpp, Client::process_send_photo_query(),
 // its caption.
-#[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
 pub(crate) fn process_send_photo_query(
     query: &Query<'_>,
     recorder: &mut Recorder,
@@ -559,7 +553,6 @@ pub(crate) fn process_send_photo_query(
 
 // Ported from telegram-bot-api/Client.cpp,
 // Client::process_send_live_photo_query(), its caption.
-#[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
 pub(crate) fn process_send_live_photo_query(
     query: &Query<'_>,
     recorder: &mut Recorder,
@@ -572,7 +565,6 @@ pub(crate) fn process_send_live_photo_query(
 
 // Ported from telegram-bot-api/Client.cpp, Client::process_send_video_query(),
 // its caption.
-#[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
 pub(crate) fn process_send_video_query(
     query: &Query<'_>,
     recorder: &mut Recorder,
@@ -585,7 +577,6 @@ pub(crate) fn process_send_video_query(
 
 // Ported from telegram-bot-api/Client.cpp, Client::process_send_voice_query(),
 // its caption.
-#[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
 pub(crate) fn process_send_voice_query(
     query: &Query<'_>,
     recorder: &mut Recorder,
@@ -598,7 +589,6 @@ pub(crate) fn process_send_voice_query(
 
 // Ported from telegram-bot-api/Client.cpp,
 // Client::process_send_paid_media_query(), its caption.
-#[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
 pub(crate) fn process_send_paid_media_query(
     query: &Query<'_>,
     recorder: &mut Recorder,
@@ -611,7 +601,6 @@ pub(crate) fn process_send_paid_media_query(
 
 // Ported from telegram-bot-api/Client.cpp, Client::process_send_widget_query(),
 // its caption.
-#[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
 pub(crate) fn process_send_widget_query(
     query: &Query<'_>,
     recorder: &mut Recorder,
@@ -624,7 +613,6 @@ pub(crate) fn process_send_widget_query(
 
 // Ported from telegram-bot-api/Client.cpp,
 // Client::process_send_shared_widget_query(), its caption.
-#[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
 pub(crate) fn process_send_shared_widget_query(
     query: &Query<'_>,
     recorder: &mut Recorder,
