@@ -1,14 +1,13 @@
 /// The pinned Bot API server's verdict on a formatted-text field.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Verdict {
-    /// The server accepts the field and sends the message.
+    /// The server accepts the field and sends or edits the message.
     Accepted(Accepted),
     /// The server refuses the field and sends nothing.
     Refused(Refused),
 }
 
-/// A field the pinned server accepts, as the bot reads it back from the sent
-/// message.
+/// A field the pinned server accepts, as the sent or edited message holds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Accepted {
     text: String,
@@ -25,14 +24,14 @@ impl Accepted {
         }
     }
 
-    /// Returns the text the bot reads back.
+    /// Returns the text the message holds.
     pub fn text(&self) -> &str {
         &self.text
     }
 
-    /// Returns the entities the bot reads back, in the order the server writes
+    /// Returns the entities the message holds, in the order the server writes
     /// them, without those found in the text itself, such as URLs, mentions,
-    /// and hashtags, which the bot also reads back from the sent message.
+    /// and hashtags, which the message also holds.
     pub fn entities(&self) -> &[Entity] {
         &self.entities
     }
@@ -44,7 +43,7 @@ impl Accepted {
     }
 }
 
-/// An entity of the text the bot reads back, as the Bot API gives it.
+/// An entity of the text the message holds, as the Bot API gives it.
 ///
 /// A method that reads a field of one kind alone, such as [`url`](Self::url),
 /// returns `None` for every other kind.

@@ -4,26 +4,33 @@ use crate::error::Error;
 use crate::pins::{BOT_API_COMMIT, BOT_API_VERSION, TDLIB_COMMIT, TDLIB_VERSION};
 use crate::runtime::{Event, Recorder};
 use crate::server::client::{
-    JsonEntity, JsonMessage, fail_query_with_error, process_send_animation_query,
-    process_send_audio_query, process_send_document_query, process_send_live_photo_query,
-    process_send_message_query, process_send_paid_media_query, process_send_photo_query,
-    process_send_shared_widget_query, process_send_video_query, process_send_voice_query,
-    process_send_widget_query,
+    JsonEntity, JsonMessage, fail_query_with_error, process_copy_message_query,
+    process_edit_ephemeral_message_caption_query, process_edit_ephemeral_message_text_query,
+    process_edit_message_caption_query, process_edit_message_text_query,
+    process_send_animation_query, process_send_audio_query, process_send_document_query,
+    process_send_live_photo_query, process_send_message_query, process_send_paid_media_query,
+    process_send_photo_query, process_send_shared_widget_query, process_send_video_query,
+    process_send_voice_query, process_send_widget_query,
 };
 use crate::server::query::Query;
 use crate::tdlib::dialog_id::DialogId;
 use crate::tdlib::documents_manager::DocumentsManager;
-use crate::tdlib::message_content::get_message_content_text;
+use crate::tdlib::message_content::{
+    MessageContent, get_message_content, get_message_content_text,
+};
+use crate::tdlib::message_copy_options::MessageCopyOptions;
 use crate::tdlib::message_entity::{FormattedText, get_input_message_entities};
+use crate::tdlib::message_query_manager::{edit_ephemeral_message, edit_ephemeral_message_caption};
 use crate::tdlib::messages_manager::{
-    Message, get_message_object, on_update_sent_text_message, parse_telegram_api_message,
+    Message, edit_message_caption, edit_message_text, get_forwarded_messages, get_message_object,
+    on_update_sent_text_message, parse_ephemeral_message, parse_telegram_api_message,
     process_input_message_content,
 };
 use crate::tdlib::option_manager::OptionManager;
 use crate::tdlib::td::Td;
 use crate::tdlib::td_api;
 use crate::tdlib::telegram_api::{
-    self, Document, DocumentAttribute, InputUser, MessageEntity, MessageMedia,
+    self, Document, DocumentAttribute, EphemeralMessage, InputUser, MessageEntity, MessageMedia,
 };
 use crate::tdlib::user_id::UserId;
 use crate::tdlib::user_manager::UserManager;
@@ -39,8 +46,10 @@ pub const PIN: Pin = Pin {
     tdlib_commit: TDLIB_COMMIT,
 };
 
-const METHODS: [(Method, &str); 11] = [
+const METHODS: [(Method, &str); 16] = [
     (Method::SendMessage, "sendMessage"),
+    (Method::EditMessageText, "editMessageText"),
+    (Method::EditEphemeralMessageText, "editEphemeralMessageText"),
     (Method::SendAnimation, "sendAnimation"),
     (Method::SendAudio, "sendAudio"),
     (Method::SendDocument, "sendDocument"),
@@ -51,6 +60,12 @@ const METHODS: [(Method, &str); 11] = [
     (Method::SendPaidMedia, "sendPaidMedia"),
     (Method::SendWidget, "sendWidget"),
     (Method::SendSharedWidget, "sendSharedWidget"),
+    (Method::CopyMessage, "copyMessage"),
+    (Method::EditMessageCaption, "editMessageCaption"),
+    (
+        Method::EditEphemeralMessageCaption,
+        "editEphemeralMessageCaption",
+    ),
 ];
 
 const ENTITY_KINDS: [EntityKind; 13] = [
@@ -69,12 +84,10 @@ const ENTITY_KINDS: [EntityKind; 13] = [
     EntityKind::DateTime,
 ];
 
-/// The Bot API's documented limit of `sendMessage`'s `text`, in UTF-16 code
-/// units.
+/// The Bot API's documented limit of a `text`, in UTF-16 code units.
 const TEXT_LENGTH_MAX: usize = 4096;
 
-/// The Bot API's documented limit of a media send's `caption`, in UTF-16 code
-/// units.
+/// The Bot API's documented limit of a `caption`, in UTF-16 code units.
 const CAPTION_LENGTH_MAX: usize = 1024;
 
 // Any user's private chat would do, since the chat changes no verdict.
@@ -118,6 +131,10 @@ pub struct Pin {
 pub enum Method {
     /// `sendMessage`, whose field is its `text`.
     SendMessage,
+    /// `editMessageText`, whose field is its `text`.
+    EditMessageText,
+    /// `editEphemeralMessageText`, whose field is its `text`.
+    EditEphemeralMessageText,
     /// `sendAnimation`, whose field is its `caption`.
     SendAnimation,
     /// `sendAudio`, whose field is its `caption`.
@@ -138,6 +155,12 @@ pub enum Method {
     SendWidget,
     /// `sendSharedWidget`, whose field is its `caption`.
     SendSharedWidget,
+    /// `copyMessage`, whose field is its `caption`.
+    CopyMessage,
+    /// `editMessageCaption`, whose field is its `caption`.
+    EditMessageCaption,
+    /// `editEphemeralMessageCaption`, whose field is its `caption`.
+    EditEphemeralMessageCaption,
 }
 
 impl FromStr for Method {
@@ -238,88 +261,128 @@ impl<'a> Request<'a> {
 
 type Handler = fn(&Query<'_>, &mut Recorder) -> Result<td_api::InputMessageContent, Status>;
 
-struct SendPath {
+struct Path {
     field_name: &'static [u8],
     entities_name: &'static [u8],
-    handler: Handler,
     length_max: usize,
-    /// The media Telegram's servers return with the sent message, none for a
-    /// text.
-    media: Option<MessageMedia>,
+    route: Route,
 }
 
-impl SendPath {
-    fn text(handler: Handler) -> Self {
+impl Path {
+    fn text(route: Route) -> Self {
         Self {
             field_name: b"text",
             entities_name: b"entities",
-            handler,
             length_max: TEXT_LENGTH_MAX,
-            media: None,
+            route,
         }
     }
 
-    fn caption(handler: Handler, media: MessageMedia) -> Self {
+    fn caption(route: Route) -> Self {
         Self {
             field_name: b"caption",
             entities_name: b"caption_entities",
-            handler,
             length_max: CAPTION_LENGTH_MAX,
-            media: Some(media),
+            route,
         }
     }
 }
 
-fn path(method: Method) -> SendPath {
+enum Route {
+    Send(Handler, Option<MessageMedia>),
+    EditMessageText,
+    EditEphemeralMessageText,
+    EditMessageCaption,
+    EditEphemeralMessageCaption,
+    CopyMessage,
+}
+
+enum Refusal {
+    /// The server's handler refuses the field, through its dispatch
+    /// (telegram-bot-api/Client.cpp, Client::on_cmd()).
+    Server(Status),
+    /// TDLib refuses it, through the request's callback, which passes the
+    /// error on (telegram-bot-api/Client.cpp,
+    /// Client::TdOnSendMessageCallback::on_result(),
+    /// Client::TdOnEditMessageCallback::on_result(),
+    /// Client::TdOnEditInlineMessageCallback::on_result(),
+    /// Client::TdOnOkQueryCallback::on_result(); td/telegram/Td.cpp,
+    /// Td::send_error()).
+    Tdlib(Status),
+}
+
+/// The message TDLib sends or edits, and the media Telegram's servers return
+/// it with, none for a text, since a link preview at most keeps the text
+/// (td/telegram/MessageContent.cpp, get_message_content()).
+enum Sent {
+    Text(MessageContent),
+    Message(Field, Option<MessageMedia>),
+    EphemeralMessage(FormattedText, Option<MessageMedia>),
+}
+
+enum Field {
+    Content(MessageContent),
+    Text(FormattedText),
+}
+
+fn path(method: Method) -> Path {
     // Telegram's servers return a media send's message with media of the kind
     // its content takes, a document's kind read from its attributes
     // (td/telegram/DocumentsManager.cpp, DocumentsManager::on_get_document()).
     match method {
-        Method::SendMessage => SendPath::text(process_send_message_query),
-        Method::SendAnimation => SendPath::caption(
+        Method::SendMessage => Path::text(Route::Send(process_send_message_query, None)),
+        Method::EditMessageText => Path::text(Route::EditMessageText),
+        Method::EditEphemeralMessageText => Path::text(Route::EditEphemeralMessageText),
+        Method::SendAnimation => Path::caption(Route::Send(
             process_send_animation_query,
-            document(vec![
+            Some(document(vec![
                 DocumentAttribute::DocumentAttributeAnimated,
                 DocumentAttribute::DocumentAttributeVideo,
-            ]),
-        ),
-        Method::SendAudio => SendPath::caption(
+            ])),
+        )),
+        Method::SendAudio => Path::caption(Route::Send(
             process_send_audio_query,
-            document(vec![DocumentAttribute::DocumentAttributeAudio {
+            Some(document(vec![DocumentAttribute::DocumentAttributeAudio {
                 voice: false,
-            }]),
-        ),
-        Method::SendDocument => {
-            SendPath::caption(process_send_document_query, document(Vec::new()))
-        }
-        Method::SendLivePhoto => SendPath::caption(
+            }])),
+        )),
+        Method::SendDocument => Path::caption(Route::Send(
+            process_send_document_query,
+            Some(document(Vec::new())),
+        )),
+        Method::SendLivePhoto => Path::caption(Route::Send(
             process_send_live_photo_query,
-            MessageMedia::MessageMediaPhoto,
-        ),
-        Method::SendPhoto => {
-            SendPath::caption(process_send_photo_query, MessageMedia::MessageMediaPhoto)
-        }
-        Method::SendVideo => SendPath::caption(
+            Some(MessageMedia::MessageMediaPhoto),
+        )),
+        Method::SendPhoto => Path::caption(Route::Send(
+            process_send_photo_query,
+            Some(MessageMedia::MessageMediaPhoto),
+        )),
+        Method::SendVideo => Path::caption(Route::Send(
             process_send_video_query,
-            document(vec![DocumentAttribute::DocumentAttributeVideo]),
-        ),
-        Method::SendVoice => SendPath::caption(
+            Some(document(vec![DocumentAttribute::DocumentAttributeVideo])),
+        )),
+        Method::SendVoice => Path::caption(Route::Send(
             process_send_voice_query,
-            document(vec![DocumentAttribute::DocumentAttributeAudio {
+            Some(document(vec![DocumentAttribute::DocumentAttributeAudio {
                 voice: true,
-            }]),
-        ),
-        Method::SendPaidMedia => SendPath::caption(
+            }])),
+        )),
+        Method::SendPaidMedia => Path::caption(Route::Send(
             process_send_paid_media_query,
-            MessageMedia::MessageMediaPaidMedia,
-        ),
-        Method::SendWidget => {
-            SendPath::caption(process_send_widget_query, MessageMedia::MessageMediaWidget)
-        }
-        Method::SendSharedWidget => SendPath::caption(
+            Some(MessageMedia::MessageMediaPaidMedia),
+        )),
+        Method::SendWidget => Path::caption(Route::Send(
+            process_send_widget_query,
+            Some(MessageMedia::MessageMediaWidget),
+        )),
+        Method::SendSharedWidget => Path::caption(Route::Send(
             process_send_shared_widget_query,
-            MessageMedia::MessageMediaWidget,
-        ),
+            Some(MessageMedia::MessageMediaWidget),
+        )),
+        Method::CopyMessage => Path::caption(Route::CopyMessage),
+        Method::EditMessageCaption => Path::caption(Route::EditMessageCaption),
+        Method::EditEphemeralMessageCaption => Path::caption(Route::EditEphemeralMessageCaption),
     }
 }
 
@@ -329,102 +392,96 @@ fn document(attributes: Vec<DocumentAttribute>) -> MessageMedia {
     }
 }
 
-fn send(path: SendPath, request: &Request<'_>) -> Verdict {
-    let query = Query {
-        args: vec![
-            (path.field_name, request.field),
-            (b"parse_mode".as_slice(), request.parse_mode),
-            (path.entities_name, request.entities),
-        ],
-    };
-
-    // The handler's error leaves through the server's dispatch
-    // (telegram-bot-api/Client.cpp, Client::on_cmd()).
-    let mut recorder = Recorder::default();
-    let input_message_content = match (path.handler)(&query, &mut recorder) {
-        Ok(input_message_content) => input_message_content,
-        // No refusal here depends on the build: a parse mode drops a link that
-        // fails its check rather than refusing the text
-        // (td/telegram/MessageEntity.cpp, parse_markdown(), parse_markdown_v2(),
-        // parse_html()).
-        Err(status) => return refused(&status, Vec::new()),
-    };
-
-    // The server sends the content to TDLib, whose error the request's
-    // callback reports (telegram-bot-api/Client.cpp,
-    // Client::TdOnSendMessageCallback::on_result(); td/telegram/Td.cpp,
-    // Td::send_error()).
-    let td = td();
+fn process(
+    route: Route,
+    query: &Query<'_>,
+    td: &Td,
+    recorder: &mut Recorder,
+) -> Result<Sent, Refusal> {
     let dialog_id = DialogId::from(UserId::new(CHAT_USER_ID));
-    let content = match process_input_message_content(
-        &td,
-        dialog_id,
-        Some(input_message_content),
-        &mut recorder,
-    ) {
-        Ok(content) => content,
-        Err(status) => {
-            let mut marks = build_marks(&recorder);
-            // No order of tied entities changes a refusal.
-            marks.retain(|mark| mark.kind() != MarkKind::EntityOrder);
-            return refused(&status, marks);
+    // The message a caption's edit or a copy takes holds a photo, as each
+    // media that takes a caption reads it back alike.
+    let photo = || Some(MessageMedia::MessageMediaPhoto);
+    match route {
+        Route::Send(handler, media) => {
+            let input_message_content = handler(query, recorder).map_err(Refusal::Server)?;
+            let content =
+                process_input_message_content(td, dialog_id, Some(input_message_content), recorder)
+                    .map_err(Refusal::Tdlib)?
+                    .content;
+            Ok(match media {
+                None => Sent::Text(content),
+                media => Sent::Message(Field::Content(content), media),
+            })
         }
-    };
-
-    // The send query encodes the field's entities
-    // (td/telegram/MessagesManager.cpp, SendMessageQuery::send(),
-    // SendMediaQuery::send()), an empty text where the content holds none
-    // (td/telegram/MessagesManager.cpp,
-    // MessagesManager::on_text_message_ready_to_send()).
-    let empty_text = FormattedText::default();
-    let text = get_message_content_text(&content.content).unwrap_or(&empty_text);
-    let sent = get_input_message_entities(&td.user_manager, &text.entities, &mut recorder);
-    let mut marks = length_marks(&text.text, path.length_max);
-    marks.extend(entity_marks(&sent));
-    let entities = echo(&td, sent);
-
-    // TDLib reads the sent message back, and the server writes it as the bot
-    // gets it (telegram-bot-api/Client.cpp, Client::on_message_send_succeeded()).
-    let m = match path.media {
-        // Telegram's servers answer a text with a link preview at most, which
-        // keeps the text (td/telegram/MessageContent.cpp, get_message_content()).
-        None => {
-            let mut m = Message::new(content.content);
-            on_update_sent_text_message(&td, &mut m, None, entities, &mut recorder);
-            m
+        Route::EditMessageText => {
+            let input_message_text =
+                process_edit_message_text_query(query, recorder).map_err(Refusal::Server)?;
+            let text = edit_message_text(td, dialog_id, Some(input_message_text), recorder)
+                .map_err(Refusal::Tdlib)?;
+            Ok(Sent::Message(Field::Text(text), None))
         }
-        // They answer a media send with its message whole
-        // (td/telegram/MessagesManager.cpp,
-        // MessagesManager::parse_telegram_api_message()).
-        Some(media) => {
-            let message = telegram_api::Message::Message {
-                message: text.text.clone(),
-                media: Some(media),
-                entities,
+        Route::EditEphemeralMessageText => {
+            let input_message_text = process_edit_ephemeral_message_text_query(query, recorder)
+                .map_err(Refusal::Server)?;
+            // TDLib sends no text only for an edit without one, which the
+            // server's text edit never is.
+            let text = edit_ephemeral_message(td, dialog_id, Some(input_message_text), recorder)
+                .map_err(Refusal::Tdlib)?
+                .unwrap_or_default();
+            Ok(Sent::EphemeralMessage(text, None))
+        }
+        Route::EditMessageCaption => {
+            let caption =
+                process_edit_message_caption_query(query, recorder).map_err(Refusal::Server)?;
+            let text = edit_message_caption(td, dialog_id, Some(caption), recorder)
+                .map_err(Refusal::Tdlib)?;
+            Ok(Sent::Message(Field::Text(text), photo()))
+        }
+        Route::EditEphemeralMessageCaption => {
+            let caption = process_edit_ephemeral_message_caption_query(query, recorder)
+                .map_err(Refusal::Server)?;
+            let text = edit_ephemeral_message_caption(td, dialog_id, Some(caption), recorder)
+                .map_err(Refusal::Tdlib)?;
+            Ok(Sent::EphemeralMessage(text, photo()))
+        }
+        Route::CopyMessage => {
+            let options = process_copy_message_query(query, recorder).map_err(Refusal::Server)?;
+            let copy_options = MessageCopyOptions::get_message_copy_options(
+                td,
+                dialog_id,
+                Some(options),
+                recorder,
+            )
+            .map_err(Refusal::Tdlib)?;
+            let copied = get_message_content(td, FormattedText::default(), photo());
+            let forwarded = get_forwarded_messages(&[copied], vec![copy_options]);
+            // TDLib sends a local copy with its caption, and a server copy as a
+            // forward, which sends none, Telegram's servers keeping the copied
+            // message's caption unless TDLib drops it
+            // (td/telegram/MessagesManager.cpp,
+            // MessagesManager::do_forward_messages()).
+            let field = match (
+                forwarded.copied_messages.into_iter().next(),
+                forwarded.forwarded_message_contents.into_iter().next(),
+            ) {
+                (Some(copy), _) => Field::Content(copy.content),
+                (None, Some(server_copy)) if !forwarded.drop_media_captions => {
+                    Field::Content(server_copy.content)
+                }
+                (None, _) => Field::Text(FormattedText::default()),
             };
-            Message::new(parse_telegram_api_message(&td, message, &mut recorder).content)
+            Ok(Sent::Message(field, photo()))
         }
-    };
-    marks.extend(build_marks(&recorder));
-    let message = get_message_object(&td, &m);
-    let (text, json_entities) = JsonMessage { message: &message }.store();
-    // TDLib refuses a text that is not UTF-8, so nothing is replaced.
-    Verdict::Accepted(Accepted::new(
-        String::from_utf8_lossy(text).into_owned(),
-        json_entities
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(entity)
-            .collect(),
-        marks,
-    ))
+    }
 }
 
 fn entity(json_entity: JsonEntity) -> Option<Entity> {
     // The read-back skips each entity TDLib finds, so the server writes only
     // the kinds a bot sets (td/telegram/MessagesManager.cpp,
     // MessagesManager::on_update_sent_text_message(),
-    // MessagesManager::parse_telegram_api_message()).
+    // MessagesManager::parse_telegram_api_message(),
+    // MessagesManager::parse_ephemeral_message()).
     let kind = ENTITY_KINDS
         .into_iter()
         .find(|kind| kind.as_str().as_bytes() == json_entity.r#type)?;
@@ -551,7 +608,96 @@ fn refused(status: &Status, marks: Vec<Mark>) -> Verdict {
 /// ```
 #[must_use]
 pub fn check(request: &Request<'_>) -> Verdict {
-    send(path(request.method), request)
+    let path = path(request.method);
+    let query = Query {
+        args: vec![
+            (path.field_name, request.field),
+            (b"parse_mode".as_slice(), request.parse_mode),
+            (path.entities_name, request.entities),
+        ],
+    };
+
+    let mut recorder = Recorder::default();
+    let td = td();
+    let sent = match process(path.route, &query, &td, &mut recorder) {
+        Ok(sent) => sent,
+        // No refusal here depends on the build: a parse mode drops a link that
+        // fails its check rather than refusing the text
+        // (td/telegram/MessageEntity.cpp, parse_markdown(), parse_markdown_v2(),
+        // parse_html()).
+        Err(Refusal::Server(status)) => return refused(&status, Vec::new()),
+        Err(Refusal::Tdlib(status)) => {
+            let mut marks = build_marks(&recorder);
+            // No order of tied entities changes a refusal.
+            marks.retain(|mark| mark.kind() != MarkKind::EntityOrder);
+            return refused(&status, marks);
+        }
+    };
+
+    // Each query encodes the field's entities (td/telegram/MessagesManager.cpp,
+    // SendMessageQuery::send(), SendMediaQuery::send(),
+    // EditMessageQuery::send(); td/telegram/MessageQueryManager.cpp,
+    // EditEphemeralMessageQuery::send()), an empty text where a sent content
+    // holds none (td/telegram/MessagesManager.cpp,
+    // MessagesManager::on_text_message_ready_to_send()).
+    let empty_text = FormattedText::default();
+    let text = match &sent {
+        Sent::Text(content) | Sent::Message(Field::Content(content), _) => {
+            get_message_content_text(content).unwrap_or(&empty_text)
+        }
+        Sent::Message(Field::Text(text), _) | Sent::EphemeralMessage(text, _) => text,
+    };
+    let encoded = get_input_message_entities(&td.user_manager, &text.entities, &mut recorder);
+    let mut marks = length_marks(&text.text, path.length_max);
+    marks.extend(entity_marks(&encoded));
+    let entities = echo(&td, encoded);
+
+    // TDLib reads the message back, and the server writes it as the bot gets
+    // it from a send or an edit that returns it (telegram-bot-api/Client.cpp,
+    // Client::on_message_send_succeeded(),
+    // Client::TdOnEditMessageCallback::on_result()).
+    let m = match sent {
+        Sent::Text(content) => {
+            let mut m = Message::new(content);
+            on_update_sent_text_message(&td, &mut m, None, entities, &mut recorder);
+            m
+        }
+        Sent::Message(field, media) => {
+            let message = match field {
+                Field::Content(content) => get_message_content_text(&content)
+                    .map(|text| text.text.clone())
+                    .unwrap_or_default(),
+                Field::Text(text) => text.text,
+            };
+            let message = telegram_api::Message::Message {
+                message,
+                media,
+                entities,
+            };
+            Message::new(parse_telegram_api_message(&td, message, &mut recorder).content)
+        }
+        Sent::EphemeralMessage(text, media) => {
+            let message = EphemeralMessage::EphemeralMessage {
+                message: text.text,
+                entities,
+                media,
+            };
+            Message::new(parse_ephemeral_message(&td, message, &mut recorder).content)
+        }
+    };
+    marks.extend(build_marks(&recorder));
+    let message = get_message_object(&td, &m);
+    let (text, json_entities) = JsonMessage { message: &message }.store();
+    // TDLib refuses a text that is not UTF-8, so nothing is replaced.
+    Verdict::Accepted(Accepted::new(
+        String::from_utf8_lossy(text).into_owned(),
+        json_entities
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(entity)
+            .collect(),
+        marks,
+    ))
 }
 
 #[cfg(test)]
@@ -560,22 +706,20 @@ mod tests {
 
     use super::*;
 
-    use crate::tdlib::message_content::get_message_content;
-
     #[test]
     fn the_media_returned_with_each_media_send_reads_back_as_the_kind_its_content_takes() {
         let td = td();
         let dialog_id = DialogId::from(UserId::new(CHAT_USER_ID));
         for (method, name) in METHODS {
             let path = path(method);
-            if path.media.is_none() {
+            let Route::Send(handler, media @ Some(_)) = path.route else {
                 continue;
-            }
+            };
             let query = Query {
                 args: vec![(path.field_name, b"a".as_slice())],
             };
             let mut recorder = Recorder::default();
-            let input_message_content = (path.handler)(&query, &mut recorder).expect(name);
+            let input_message_content = handler(&query, &mut recorder).expect(name);
             let sent = process_input_message_content(
                 &td,
                 dialog_id,
@@ -585,7 +729,7 @@ mod tests {
             .expect(name)
             .content;
 
-            let read_back = get_message_content(&td, FormattedText::default(), path.media);
+            let read_back = get_message_content(&td, FormattedText::default(), media);
 
             assert_eq!(
                 discriminant(&read_back),

@@ -3,10 +3,10 @@ use std::path::Path;
 
 use verdigram::{Method, Request, check};
 
-use crate::MEDIA_SENDS;
 use crate::support::answers::Answer;
 use crate::support::corpus::{self, Case};
 use crate::support::errors::report;
+use crate::{CAPTION_EDITS_AND_COPY, MEDIA_SENDS, TEXT_EDITS};
 
 type Inputs<'a> = BTreeMap<&'a str, (&'a [u8], &'a [u8], &'a [u8])>;
 
@@ -72,24 +72,32 @@ fn check_gives_each_case_of_the_corpus_the_verdict_the_reference_recorded() {
 }
 
 #[test]
-fn each_media_sends_folder_holds_the_same_cases() {
+fn each_text_edits_and_each_captions_folder_holds_the_same_cases() {
     let package = Path::new(env!("CARGO_MANIFEST_DIR"));
     let cases = corpus::read(package).unwrap_or_else(|err| panic!("{}", report(&err)));
-    let [first, others @ ..] = MEDIA_SENDS;
-    let expected = inputs(&cases, first);
-    assert!(!expected.is_empty(), "{first} holds no case");
+    let captions: Vec<&str> = MEDIA_SENDS
+        .into_iter()
+        .chain(CAPTION_EDITS_AND_COPY)
+        .collect();
+    for methods in [TEXT_EDITS.as_slice(), captions.as_slice()] {
+        let [first, others @ ..] = methods else {
+            panic!("a group without methods");
+        };
+        let expected = inputs(&cases, first);
+        assert!(!expected.is_empty(), "{first} holds no case");
 
-    for method in others {
-        let given = inputs(&cases, method);
-        let differing: BTreeSet<&str> = expected
-            .keys()
-            .chain(given.keys())
-            .copied()
-            .filter(|stem| expected.get(stem) != given.get(stem))
-            .collect();
-        assert!(
-            differing.is_empty(),
-            "{method} differs from {first} in {differing:?}"
-        );
+        for method in others {
+            let given = inputs(&cases, method);
+            let differing: BTreeSet<&str> = expected
+                .keys()
+                .chain(given.keys())
+                .copied()
+                .filter(|stem| expected.get(stem) != given.get(stem))
+                .collect();
+            assert!(
+                differing.is_empty(),
+                "{method} differs from {first} in {differing:?}"
+            );
+        }
     }
 }

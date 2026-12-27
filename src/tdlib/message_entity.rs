@@ -177,7 +177,6 @@ pub(crate) struct FormattedText {
 
 impl FormattedText {
     // Ported from td/telegram/MessageEntity.h, FormattedText::is_empty().
-    #[cfg_attr(not(test), expect(dead_code, reason = "no check copies a message yet"))]
     pub(crate) fn is_empty(&self) -> bool {
         self.text.is_empty()
     }

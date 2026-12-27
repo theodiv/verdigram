@@ -11,11 +11,14 @@
 #include "td/telegram/AuthManager.h"
 #include "td/telegram/DialogId.h"
 #include "td/telegram/Global.h"
+#include "td/telegram/InputMessageText.h"
 #include "td/telegram/MessageContent.h"
 #include "td/telegram/MessageContentDupType.h"
 #include "td/telegram/MessageCopyOptions.h"
 #include "td/telegram/MessageEntity.h"
+#include "td/telegram/MessageId.h"
 #include "td/telegram/MessagesManager.h"
+#include "td/telegram/MessageTopic.h"
 #include "td/telegram/net/NetQueryStats.h"
 #include "td/telegram/OptionManager.h"
 #include "td/telegram/Td.h"
@@ -110,6 +113,13 @@ template struct StealDeduced<ParseTelegramApiMessage,
                              decltype(&td::MessagesManager::parse_telegram_api_message),
                              &td::MessagesManager::parse_telegram_api_message>;
 
+struct ParseEphemeralMessage {
+  friend auto get_deduced(ParseEphemeralMessage);
+};
+template struct StealDeduced<ParseEphemeralMessage,
+                             decltype(&td::MessagesManager::parse_ephemeral_message),
+                             &td::MessagesManager::parse_ephemeral_message>;
+
 // A bot's login needs Telegram's servers, so the driver sets what the login
 // would: the bot's flag, the authorization state, without which TDLib drops a
 // received message's media (td/telegram/MessageContent.cpp,
@@ -201,6 +211,29 @@ const MediaSend MEDIA_SENDS[] = {
     {"sendphoto", Media::Photo},         {"sendvideo", Media::Video},
     {"sendvoice", Media::Voice},         {"sendpaidmedia", Media::PaidMedia},
     {"sendwidget", Media::Widget},       {"sendsharedwidget", Media::SharedWidget}};
+
+enum class Path {
+  SendMessage,
+  EditMessageText,
+  EditEphemeralMessageText,
+  MediaSend,
+  CopyMessage,
+  EditMessageCaption,
+  EditEphemeralMessageCaption
+};
+
+struct PathName {
+  const char *method;
+  Path path;
+};
+
+// Each method but the media sends under the name the server looks it up by.
+const PathName PATHS[] = {{"sendmessage", Path::SendMessage},
+                          {"editmessagetext", Path::EditMessageText},
+                          {"editephemeralmessagetext", Path::EditEphemeralMessageText},
+                          {"copymessage", Path::CopyMessage},
+                          {"editmessagecaption", Path::EditMessageCaption},
+                          {"editephemeralmessagecaption", Path::EditEphemeralMessageCaption}};
 
 [[noreturn]] void fail(std::size_t request, const char *message) {
   std::fprintf(stderr, "reference: request %zu %s\n", request, message);
@@ -499,8 +532,10 @@ telegram_api::object_ptr<telegram_api::MessageMedia> make_media(Media media) {
   return nullptr;
 }
 
-const td_api::formattedText *caption_of(const td_api::MessageContent *object) {
+const td_api::formattedText *text_of(const td_api::MessageContent *object) {
   switch (object->get_id()) {
+    case td_api::messageText::ID:
+      return static_cast<const td_api::messageText *>(object)->text_.get();
     case td_api::messageAnimation::ID:
       return static_cast<const td_api::messageAnimation *>(object)->caption_.get();
     case td_api::messageAudio::ID:
@@ -520,6 +555,61 @@ const td_api::formattedText *caption_of(const td_api::MessageContent *object) {
     default:
       return nullptr;
   }
+}
+
+// Telegram's servers return the message whole, which TDLib reads back
+// (td/telegram/MessagesManager.cpp,
+//     MessagesManager::parse_telegram_api_message(),
+//     MessagesManager::parse_ephemeral_message()), and the server writes its
+// content's text or caption as MessagesManager gives it for the bot's own
+// message (td/telegram/MessagesManager.cpp,
+//     MessagesManager::get_message_message_content_object();
+// telegram-bot-api/Client.cpp, Client::JsonMessage::store()).
+td::string read_back_message(std::size_t request, td::Td *td, bool is_ephemeral, td::string text,
+                             td::vector<td::tl_object_ptr<telegram_api::MessageEntity>> &&entities,
+                             telegram_api::object_ptr<telegram_api::MessageMedia> media) {
+  auto dialog_id = td::DialogId(td::UserId(CHAT_USER_ID));
+  auto date = td::G()->unix_time();
+  td::unique_ptr<td::MessageContent> content;
+  td::MessageId message_id;
+  if (is_ephemeral) {
+    auto message = telegram_api::make_object<telegram_api::ephemeralMessage>();
+    message->out_ = true;
+    message->id_ = 1;
+    message->from_id_ = telegram_api::make_object<telegram_api::peerUser>(BOT_USER_ID);
+    message->peer_id_ = telegram_api::make_object<telegram_api::peerUser>(CHAT_USER_ID);
+    message->receiver_id_ = CHAT_USER_ID;
+    message->date_ = date;
+    message->message_ = std::move(text);
+    message->entities_ = std::move(entities);
+    message->media_ = std::move(media);
+    content = get_deduced(ParseEphemeralMessage())(td, std::move(message), "reference").content;
+  } else {
+    auto message = telegram_api::make_object<telegram_api::message>();
+    message->out_ = true;
+    message->id_ = 1;
+    message->from_id_ = telegram_api::make_object<telegram_api::peerUser>(BOT_USER_ID);
+    message->peer_id_ = telegram_api::make_object<telegram_api::peerUser>(CHAT_USER_ID);
+    message->date_ = date;
+    message->message_ = std::move(text);
+    message->entities_ = std::move(entities);
+    message->media_ = std::move(media);
+    auto info =
+        get_deduced(ParseTelegramApiMessage())(td, std::move(message), false, false, "reference");
+    content = std::move(info.content);
+    message_id = info.message_id;
+  }
+  CHECK(content != nullptr);
+
+  auto object =
+      td::get_message_content_object(content.get(), td, dialog_id, message_id, dialog_id, true,
+                                     true, false, td::DialogId(td::UserId(BOT_USER_ID)), date, date,
+                                     false, false, -1, false, false, "reference");
+  const auto *read_back = object == nullptr ? nullptr : text_of(object.get());
+  if (read_back == nullptr) {
+    fail(request, "reads back a content without a text or a caption");
+  }
+  return accepted(request, *read_back);
 }
 
 td::string check_text_in_td(std::size_t request, td::Td *td, PromisedQueryPtr query,
@@ -592,37 +682,116 @@ td::string check_caption_in_td(std::size_t request, td::Td *td, Media media, Pro
   // SendMediaQuery::send()).
   auto input_entities =
       td::get_input_message_entities(td->user_manager_.get(), text, "SendMediaQuery");
+  return read_back_message(request, td, false, text->text, echo(std::move(input_entities)),
+                           make_media(media));
+}
 
-  // Telegram's servers return the sent message whole, which TDLib reads back
-  // (td/telegram/MessagesManager.cpp,
-  //     MessagesManager::parse_telegram_api_message()).
-  auto date = td::G()->unix_time();
-  auto message = telegram_api::make_object<telegram_api::message>();
-  message->out_ = true;
-  message->id_ = 1;
-  message->from_id_ = telegram_api::make_object<telegram_api::peerUser>(BOT_USER_ID);
-  message->peer_id_ = telegram_api::make_object<telegram_api::peerUser>(CHAT_USER_ID);
-  message->date_ = date;
-  message->message_ = text->text;
-  message->entities_ = echo(std::move(input_entities));
-  message->media_ = make_media(media);
-  auto info =
-      get_deduced(ParseTelegramApiMessage())(td, std::move(message), false, false, "reference");
-  CHECK(info.content != nullptr);
-
-  // The content's object as MessagesManager gives it for the bot's own
-  // message, whose caption the server writes (td/telegram/MessagesManager.cpp,
-  //     MessagesManager::get_message_message_content_object();
-  // telegram-bot-api/Client.cpp, Client::JsonMessage::store()).
-  auto object =
-      td::get_message_content_object(info.content.get(), td, dialog_id, info.message_id, dialog_id,
-                                     true, true, false, td::DialogId(td::UserId(BOT_USER_ID)), date,
-                                     date, false, false, -1, false, false, "reference");
-  const auto *read_back = object == nullptr ? nullptr : caption_of(object.get());
-  if (read_back == nullptr) {
-    fail(request, "reads back a content without a caption");
+// The lines MessagesManager::edit_message_text and
+// MessageQueryManager::edit_ephemeral_message run once their checks of the
+// message pass, and the encoding of their queries
+// (td/telegram/MessagesManager.cpp, MessagesManager::edit_message_text(),
+//     EditMessageQuery::send();
+// td/telegram/MessageQueryManager.cpp,
+//     MessageQueryManager::edit_ephemeral_message(),
+//     EditEphemeralMessageQuery::send()).
+td::string check_text_edit_in_td(std::size_t request, td::Td *td, bool is_ephemeral,
+                                 PromisedQueryPtr query,
+                                 td_api::object_ptr<td_api::inputMessageText> input_message_text,
+                                 td::unique_ptr<Query> &answered) {
+  auto dialog_id = td::DialogId(td::UserId(CHAT_USER_ID));
+  auto r_input_message_text = td::process_input_message_text(
+      td, dialog_id, td_api::object_ptr<td_api::InputMessageContent>(std::move(input_message_text)),
+      td->auth_manager_->is_bot());
+  if (r_input_message_text.is_error()) {
+    return refused_by_td(std::move(query), r_input_message_text.move_as_error(), answered);
   }
-  return accepted(request, *read_back);
+  auto text = std::move(r_input_message_text.ok_ref().text);
+  auto input_entities = td::get_input_message_entities(
+      td->user_manager_.get(), &text,
+      is_ephemeral ? "EditEphemeralMessageQuery" : "EditMessageQuery");
+
+  // Telegram's servers return an edited text with a link preview at most,
+  // which keeps the text (td/telegram/MessageContent.cpp,
+  // get_message_content()).
+  return read_back_message(request, td, is_ephemeral, std::move(text.text),
+                           echo(std::move(input_entities)), nullptr);
+}
+
+// The lines MessagesManager::edit_message_caption and
+// MessageQueryManager::edit_ephemeral_message_caption run once their checks of
+// the message pass, and the encoding of their queries
+// (td/telegram/MessagesManager.cpp, MessagesManager::edit_message_caption(),
+//     EditMessageQuery::send();
+// td/telegram/MessageQueryManager.cpp,
+//     MessageQueryManager::edit_ephemeral_message_caption(),
+//     EditEphemeralMessageQuery::send()).
+td::string check_caption_edit_in_td(std::size_t request, td::Td *td, bool is_ephemeral,
+                                    PromisedQueryPtr query,
+                                    td_api::object_ptr<td_api::formattedText> caption,
+                                    td::unique_ptr<Query> &answered) {
+  auto dialog_id = td::DialogId(td::UserId(CHAT_USER_ID));
+  auto r_caption = td::get_formatted_text(td, dialog_id, std::move(caption),
+                                          td->auth_manager_->is_bot(), true, false, false);
+  if (r_caption.is_error()) {
+    return refused_by_td(std::move(query), r_caption.move_as_error(), answered);
+  }
+  auto text = r_caption.move_as_ok();
+  auto input_entities = td::get_input_message_entities(
+      td->user_manager_.get(), &text,
+      is_ephemeral ? "EditEphemeralMessageQuery" : "EditMessageQuery");
+
+  // The edited message holds a photo, as Verdigram's check takes it to.
+  return read_back_message(request, td, is_ephemeral, std::move(text.text),
+                           echo(std::move(input_entities)), make_media(Media::Photo));
+}
+
+td::string check_copy_in_td(std::size_t request, td::Td *td, PromisedQueryPtr query,
+                            bool replace_caption, td_api::object_ptr<td_api::formattedText> caption,
+                            td::unique_ptr<Query> &answered) {
+  auto dialog_id = td::DialogId(td::UserId(CHAT_USER_ID));
+
+  // MessagesManager::send_message reads the options the server's handler
+  // builds, each other argument at its default
+  // (telegram-bot-api/Client.cpp, Client::process_copy_message_query();
+  // td/telegram/MessagesManager.cpp, MessagesManager::send_message()).
+  auto r_copy_options = td::MessageCopyOptions::get_message_copy_options(
+      td, dialog_id,
+      td_api::make_object<td_api::messageCopyOptions>(true, replace_caption, std::move(caption),
+                                                      false));
+  if (r_copy_options.is_error()) {
+    return refused_by_td(std::move(query), r_copy_options.move_as_error(), answered);
+  }
+  auto copy_options = r_copy_options.move_as_ok();
+
+  // TDLib copies a message with a new caption itself, and leaves any other
+  // copy to Telegram's servers (td/telegram/MessagesManager.cpp,
+  // MessagesManager::get_forwarded_messages()). The copied message holds a
+  // photo without a caption, as Verdigram's check takes it to.
+  bool is_local_copy = !copy_options.is_supported_server_side(td, td::MessageTopic());
+  auto copied = td::get_message_content(td, td::FormattedText(), nullptr, make_media(Media::Photo),
+                                        dialog_id, td::G()->unix_time(), true, td::UserId(),
+                                        nullptr, nullptr, "reference");
+  auto content = td::dup_message_content(
+      td, dialog_id, copied.get(),
+      is_local_copy ? td::MessageContentDupType::Copy : td::MessageContentDupType::ServerCopy,
+      false, std::move(copy_options));
+  CHECK(content != nullptr);
+  const auto *text = td::get_message_content_text(content.get());
+  CHECK(text != nullptr);
+
+  // A server copy goes as a forward, which sends no caption
+  // (td/telegram/MessagesManager.cpp, MessagesManager::do_forward_messages()),
+  // and a local copy is sent with its caption (td/telegram/MessagesManager.cpp,
+  // SendMediaQuery::send()).
+  if (!is_local_copy) {
+    return read_back_message(request, td, false, td::string(),
+                             td::vector<td::tl_object_ptr<telegram_api::MessageEntity>>(),
+                             make_media(Media::Photo));
+  }
+  auto input_entities =
+      td::get_input_message_entities(td->user_manager_.get(), text, "SendMediaQuery");
+  return read_back_message(request, td, false, text->text, echo(std::move(input_entities)),
+                           make_media(Media::Photo));
 }
 
 td::string check(std::size_t request, td::ConcurrentScheduler &scheduler,
@@ -632,36 +801,53 @@ td::string check(std::size_t request, td::ConcurrentScheduler &scheduler,
   // (telegram-bot-api/Query.cpp, Query::Query();
   // telegram-bot-api/Client.cpp, Client::on_cmd()).
   auto name = td::to_lower(method);
+  auto path = Path::MediaSend;
   const MediaSend *media_send = nullptr;
   for (const auto &send : MEDIA_SENDS) {
     if (name == send.method) {
       media_send = &send;
     }
   }
-  if (name != "sendmessage" && media_send == nullptr) {
-    fail(request, "names a method the reference does not cover yet");
+  if (media_send == nullptr) {
+    const PathName *path_name = nullptr;
+    for (const auto &other : PATHS) {
+      if (name == other.method) {
+        path_name = &other;
+      }
+    }
+    if (path_name == nullptr) {
+      fail(request, "names a method the reference does not cover yet");
+    }
+    path = path_name->path;
   }
+  bool reads_text = path == Path::SendMessage || path == Path::EditMessageText ||
+                    path == Path::EditEphemeralMessageText;
+  bool is_ephemeral =
+      path == Path::EditEphemeralMessageText || path == Path::EditEphemeralMessageCaption;
 
   td::unique_ptr<Query> answered;
-  auto query = media_send == nullptr
+  auto query = reads_text
                    ? make_query(method, "text", "entities", field, parse_mode, entities, answered)
                    : make_query(method, "caption", "caption_entities", field, parse_mode, entities,
                                 answered);
 
-  // The handler reads the field, and Client::on_cmd reports its Status
-  // (telegram-bot-api/Client.cpp, Client::process_send_message_query(),
-  // Client::get_caption()).
+  // Each handler reads the field through one of these, and Client::on_cmd
+  // reports its Status (telegram-bot-api/Client.cpp,
+  // Client::get_input_message_text(), Client::get_caption()); a copy reads a
+  // caption only where the request carries one
+  // (telegram-bot-api/Client.cpp, Client::process_copy_message_query()).
   td_api::object_ptr<td_api::inputMessageText> input_message_text;
   td_api::object_ptr<td_api::formattedText> caption;
+  bool replace_caption = path != Path::CopyMessage || query->has_arg("caption");
   td::Status status;
-  if (media_send == nullptr) {
+  if (reads_text) {
     auto r_input_message_text = get(GetInputMessageText())(query.get());
     if (r_input_message_text.is_error()) {
       status = r_input_message_text.move_as_error();
     } else {
       input_message_text = r_input_message_text.move_as_ok();
     }
-  } else {
+  } else if (replace_caption) {
     auto r_caption = get(GetCaption())(query.get());
     if (r_caption.is_error()) {
       status = r_caption.move_as_error();
@@ -681,11 +867,30 @@ td::string check(std::size_t request, td::ConcurrentScheduler &scheduler,
     auto guard = scheduler.get_main_guard();
     td::send_lambda(td_actor.get(), [&] {
       auto *td = td_actor.get().get_actor_unsafe();
-      line = media_send == nullptr
-                 ? check_text_in_td(request, td, std::move(query), std::move(input_message_text),
-                                    answered)
-                 : check_caption_in_td(request, td, media_send->media, std::move(query),
-                                       std::move(caption), answered);
+      switch (path) {
+        case Path::SendMessage:
+          line = check_text_in_td(request, td, std::move(query), std::move(input_message_text),
+                                  answered);
+          break;
+        case Path::EditMessageText:
+        case Path::EditEphemeralMessageText:
+          line = check_text_edit_in_td(request, td, is_ephemeral, std::move(query),
+                                       std::move(input_message_text), answered);
+          break;
+        case Path::MediaSend:
+          line = check_caption_in_td(request, td, media_send->media, std::move(query),
+                                     std::move(caption), answered);
+          break;
+        case Path::CopyMessage:
+          line = check_copy_in_td(request, td, std::move(query), replace_caption,
+                                  std::move(caption), answered);
+          break;
+        case Path::EditMessageCaption:
+        case Path::EditEphemeralMessageCaption:
+          line = check_caption_edit_in_td(request, td, is_ephemeral, std::move(query),
+                                          std::move(caption), answered);
+          break;
+      }
       done = true;
     });
   }

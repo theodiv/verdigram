@@ -625,7 +625,6 @@ pub(crate) fn process_send_shared_widget_query(
 
 // Ported from telegram-bot-api/Client.cpp,
 // Client::process_copy_message_query(), its copy options.
-#[cfg_attr(not(test), expect(dead_code, reason = "no check copies a message yet"))]
 pub(crate) fn process_copy_message_query(
     query: &Query<'_>,
     recorder: &mut Recorder,
@@ -644,7 +643,6 @@ pub(crate) fn process_copy_message_query(
 
 // Ported from telegram-bot-api/Client.cpp,
 // Client::process_edit_message_text_query(), its text.
-#[cfg_attr(not(test), expect(dead_code, reason = "no check edits a message yet"))]
 pub(crate) fn process_edit_message_text_query(
     query: &Query<'_>,
     recorder: &mut Recorder,
@@ -654,7 +652,6 @@ pub(crate) fn process_edit_message_text_query(
 
 // Ported from telegram-bot-api/Client.cpp,
 // Client::process_edit_message_caption_query(), its caption.
-#[cfg_attr(not(test), expect(dead_code, reason = "no check edits a message yet"))]
 pub(crate) fn process_edit_message_caption_query(
     query: &Query<'_>,
     recorder: &mut Recorder,
@@ -664,7 +661,6 @@ pub(crate) fn process_edit_message_caption_query(
 
 // Ported from telegram-bot-api/Client.cpp,
 // Client::process_edit_ephemeral_message_text_query(), its text.
-#[cfg_attr(not(test), expect(dead_code, reason = "no check edits a message yet"))]
 pub(crate) fn process_edit_ephemeral_message_text_query(
     query: &Query<'_>,
     recorder: &mut Recorder,
@@ -674,7 +670,6 @@ pub(crate) fn process_edit_ephemeral_message_text_query(
 
 // Ported from telegram-bot-api/Client.cpp,
 // Client::process_edit_ephemeral_message_caption_query(), its caption.
-#[cfg_attr(not(test), expect(dead_code, reason = "no check edits a message yet"))]
 pub(crate) fn process_edit_ephemeral_message_caption_query(
     query: &Query<'_>,
     recorder: &mut Recorder,
