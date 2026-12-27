@@ -373,6 +373,12 @@ fn refused(status: &Status, marks: Vec<Mark>) -> Verdict {
 
 /// Returns the pinned Bot API server's verdict on the request's field.
 ///
+/// It gives a verdict for any bytes and never panics. Its time and memory grow
+/// about in step with the request, but links nested in HTML or MarkdownV2 that
+/// take their text as their URL cost their depth times the length of their
+/// text: at the server's 32,768-byte cap, such a field takes thousands of times
+/// as long as a plain one, and up to about 256 MiB.
+///
 /// # Examples
 ///
 /// ```
