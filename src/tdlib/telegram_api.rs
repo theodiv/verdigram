@@ -13,6 +13,58 @@ pub(crate) enum InputUser {
     InputUser { user_id: i64, access_hash: i64 },
 }
 
+// Ported from td/generate/scheme/telegram_api.tl, Message, with message alone,
+// without its fields but message, media, and entities.
+#[cfg_attr(not(test), expect(dead_code, reason = "no check's echo builds it"))]
+pub(crate) enum Message {
+    Message {
+        message: Vec<u8>,
+        media: Option<MessageMedia>,
+        entities: Vec<MessageEntity>,
+    },
+}
+
+// Ported from td/generate/scheme/telegram_api.tl, MessageMedia, with
+// messageMediaPhoto, messageMediaDocument, messageMediaPaidMedia, and
+// messageMediaWidget alone, each without its fields but document.
+#[expect(
+    clippy::enum_variant_names,
+    reason = "each variant keeps the name of its TL constructor"
+)]
+pub(crate) enum MessageMedia {
+    #[cfg_attr(not(test), expect(dead_code, reason = "no check's echo builds it"))]
+    MessageMediaPhoto,
+    #[cfg_attr(not(test), expect(dead_code, reason = "no check's echo builds it"))]
+    MessageMediaDocument { document: Document },
+    #[cfg_attr(not(test), expect(dead_code, reason = "no check's echo builds it"))]
+    MessageMediaPaidMedia,
+    #[cfg_attr(not(test), expect(dead_code, reason = "no check's echo builds it"))]
+    MessageMediaWidget,
+}
+
+// Ported from td/generate/scheme/telegram_api.tl, Document, with document
+// alone, without its fields but attributes.
+pub(crate) enum Document {
+    #[cfg_attr(not(test), expect(dead_code, reason = "no check's echo builds it"))]
+    Document { attributes: Vec<DocumentAttribute> },
+}
+
+// Ported from td/generate/scheme/telegram_api.tl, DocumentAttribute, with
+// documentAttributeAnimated, documentAttributeVideo, and
+// documentAttributeAudio alone, each without its fields but voice.
+#[expect(
+    clippy::enum_variant_names,
+    reason = "each variant keeps the name of its TL constructor"
+)]
+pub(crate) enum DocumentAttribute {
+    #[cfg_attr(not(test), expect(dead_code, reason = "no check's echo builds it"))]
+    DocumentAttributeAnimated,
+    #[cfg_attr(not(test), expect(dead_code, reason = "no check's echo builds it"))]
+    DocumentAttributeVideo,
+    #[cfg_attr(not(test), expect(dead_code, reason = "no check's echo builds it"))]
+    DocumentAttributeAudio { voice: bool },
+}
+
 // Ported from td/generate/scheme/telegram_api.tl, MessageEntity, without the
 // flags fields.
 #[expect(
@@ -190,5 +242,16 @@ pub(crate) enum MessageEntity {
     MessageEntityTonAddress {
         offset: i32,
         length: i32,
+    },
+}
+
+// Ported from td/generate/scheme/telegram_api.tl, EphemeralMessage, without
+// its fields but message, entities, and media.
+#[cfg_attr(not(test), expect(dead_code, reason = "no check's echo builds it"))]
+pub(crate) enum EphemeralMessage {
+    EphemeralMessage {
+        message: Vec<u8>,
+        entities: Vec<MessageEntity>,
+        media: Option<MessageMedia>,
     },
 }

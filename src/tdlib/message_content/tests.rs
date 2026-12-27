@@ -1,12 +1,17 @@
 use super::*;
 
+use crate::tdlib::documents_manager::DocumentsManager;
 use crate::tdlib::message_entity::{MessageEntity, Type};
 use crate::tdlib::option_manager::OptionManager;
+use crate::tdlib::telegram_api::DocumentAttribute::{
+    DocumentAttributeAnimated, DocumentAttributeAudio, DocumentAttributeVideo,
+};
 use crate::tdlib::user_id::UserId;
 use crate::tdlib::user_manager::UserManager;
 
 fn td() -> Td {
     Td {
+        documents_manager: DocumentsManager,
         option_manager: OptionManager,
         user_manager: UserManager {
             my_id: UserId::new(42),
@@ -26,6 +31,13 @@ fn caption(
         text: text.to_vec(),
         entities,
     })
+}
+
+fn bold_text() -> FormattedText {
+    FormattedText {
+        text: b"a".to_vec(),
+        entities: vec![MessageEntity::new(Type::Bold, 0, 1, Vec::new())],
+    }
 }
 
 fn bold(offset: i32, length: i32) -> Option<td_api::TextEntity> {
@@ -173,11 +185,72 @@ fn get_input_message_content_takes_an_absent_empty_or_blank_caption_as_empty() {
 }
 
 #[test]
-fn get_message_content_object_writes_each_captioned_medias_caption() {
-    let text = || FormattedText {
-        text: b"a".to_vec(),
-        entities: vec![MessageEntity::new(Type::Bold, 0, 1, Vec::new())],
+fn get_message_content_gives_each_medias_content_the_text_as_its_caption() {
+    let document = |attributes| {
+        Some(telegram_api::MessageMedia::MessageMediaDocument {
+            document: telegram_api::Document::Document { attributes },
+        })
     };
+    let cases = [
+        ("photo", Some(telegram_api::MessageMedia::MessageMediaPhoto)),
+        (
+            "animation",
+            document(vec![DocumentAttributeAnimated, DocumentAttributeVideo]),
+        ),
+        (
+            "audio",
+            document(vec![DocumentAttributeAudio { voice: false }]),
+        ),
+        ("document", document(vec![])),
+        ("video", document(vec![DocumentAttributeVideo])),
+        (
+            "voice note",
+            document(vec![DocumentAttributeAudio { voice: true }]),
+        ),
+        (
+            "paid media",
+            Some(telegram_api::MessageMedia::MessageMediaPaidMedia),
+        ),
+        (
+            "widget",
+            Some(telegram_api::MessageMedia::MessageMediaWidget),
+        ),
+    ];
+
+    for (expected_kind, media) in cases {
+        let content = get_message_content(&td(), bold_text(), media);
+
+        assert_eq!(kind(&content), expected_kind);
+        let caption = get_message_content_caption(&content).expect(expected_kind);
+        assert_eq!(
+            (caption.text.as_slice(), caption.entities.as_slice()),
+            (
+                b"a".as_slice(),
+                [MessageEntity::new(Type::Bold, 0, 1, Vec::new())].as_slice()
+            ),
+            "{expected_kind}"
+        );
+    }
+}
+
+#[test]
+fn get_message_content_reads_a_message_without_media_as_a_text() {
+    let content = get_message_content(&td(), bold_text(), None);
+
+    assert_eq!(kind(&content), "text");
+    let text = get_message_content_text(&content).expect("a text");
+    assert_eq!(
+        (text.text.as_slice(), text.entities.as_slice()),
+        (
+            b"a".as_slice(),
+            [MessageEntity::new(Type::Bold, 0, 1, Vec::new())].as_slice()
+        )
+    );
+}
+
+#[test]
+fn get_message_content_object_writes_each_captioned_medias_caption() {
+    let text = bold_text;
     let object = || caption(b"a", vec![bold(0, 1)]);
     let cases = [
         (

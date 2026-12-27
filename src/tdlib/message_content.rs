@@ -7,10 +7,13 @@
 
 use crate::runtime::Recorder;
 use crate::tdlib::dialog_id::DialogId;
+use crate::tdlib::document::{self, Document};
+use crate::tdlib::documents_manager::RemoteDocument;
 use crate::tdlib::input_message_text::process_input_message_text;
 use crate::tdlib::message_entity::{FormattedText, get_formatted_text, get_formatted_text_object};
 use crate::tdlib::td::Td;
 use crate::tdlib::td_api;
+use crate::tdlib::telegram_api;
 use crate::tdutils::status::{Result, Status};
 use crate::tdutils::utf8::utf8_length;
 
@@ -219,6 +222,63 @@ pub(crate) fn get_input_message_content(
         return Err(Status::error(400, "Message caption is too long"));
     }
     create_input_message_content(dialog_id, input_message_content, td, caption, recorder)
+}
+
+// Ported from td/telegram/MessageContent.cpp,
+// get_document_message_content(Document &&parsed_document, ...), without the
+// other arguments.
+fn get_document_message_content(
+    parsed_document: Document,
+    caption: FormattedText,
+) -> MessageContent {
+    match parsed_document.r#type {
+        document::Type::Animation => MessageContent::MessageAnimation(MessageAnimation { caption }),
+        document::Type::Audio => MessageContent::MessageAudio(MessageAudio { caption }),
+        document::Type::General => MessageContent::MessageDocument(MessageDocument { caption }),
+        document::Type::Video => MessageContent::MessageVideo(MessageVideo { caption }),
+        document::Type::VoiceNote => MessageContent::MessageVoiceNote(MessageVoiceNote { caption }),
+    }
+}
+
+// Ported from td/telegram/MessageContent.cpp,
+// get_document_message_content(Td *td, ...), without the other arguments.
+fn get_document_message_content_from_server(
+    td: &Td,
+    document: telegram_api::Document,
+    caption: FormattedText,
+) -> MessageContent {
+    get_document_message_content(
+        td.documents_manager
+            .on_get_document(RemoteDocument::from(document)),
+        caption,
+    )
+}
+
+// Ported from td/telegram/MessageContent.cpp, get_message_content(), a text
+// without a rich message, or each captioned media.
+pub(crate) fn get_message_content(
+    td: &Td,
+    message: FormattedText,
+    media_ptr: Option<telegram_api::MessageMedia>,
+) -> MessageContent {
+    // TDLib is authorized before the server runs a request
+    // (telegram-bot-api/Client.cpp, Client::loop()), so it keeps the media,
+    // whose file and other fields a check takes as those of the media sent.
+    match media_ptr {
+        None => MessageContent::MessageText(MessageText { text: message }),
+        Some(telegram_api::MessageMedia::MessageMediaPhoto) => {
+            MessageContent::MessagePhoto(MessagePhoto { caption: message })
+        }
+        Some(telegram_api::MessageMedia::MessageMediaDocument { document }) => {
+            get_document_message_content_from_server(td, document, message)
+        }
+        Some(telegram_api::MessageMedia::MessageMediaPaidMedia) => {
+            MessageContent::MessagePaidMedia(MessagePaidMedia { caption: message })
+        }
+        Some(telegram_api::MessageMedia::MessageMediaWidget) => {
+            MessageContent::MessageWidget(MessageWidget { caption: message })
+        }
+    }
 }
 
 // Ported from td/telegram/MessageContent.cpp, get_message_content_object(), a

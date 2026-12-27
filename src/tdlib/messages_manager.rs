@@ -8,7 +8,7 @@
 use crate::runtime::Recorder;
 use crate::tdlib::dialog_id::DialogId;
 use crate::tdlib::message_content::{
-    InputMessageContent, MessageContent, MessageText, get_input_message_content,
+    InputMessageContent, MessageContent, get_input_message_content, get_message_content,
     get_message_content_object, get_message_content_text,
 };
 use crate::tdlib::message_entity::get_message_text;
@@ -16,6 +16,16 @@ use crate::tdlib::td::Td;
 use crate::tdlib::td_api;
 use crate::tdlib::telegram_api;
 use crate::tdutils::status::Result;
+
+// Ported from td/telegram/MessagesManager.h, MessagesManager::MessageInfo, with
+// its content alone.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no check reads a message back through it")
+)]
+pub(crate) struct MessageInfo {
+    pub(crate) content: MessageContent,
+}
 
 // Ported from td/telegram/MessagesManager.h, MessagesManager::Message, with
 // its bounds of media timestamps and its content alone.
@@ -46,10 +56,76 @@ fn need_skip_bot_commands() -> bool {
 }
 
 // Ported from td/telegram/MessagesManager.cpp,
+// MessagesManager::parse_telegram_api_message(), for a bot, a message's
+// content.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no check reads a message back through it")
+)]
+pub(crate) fn parse_telegram_api_message(
+    td: &Td,
+    message_ptr: telegram_api::Message,
+    recorder: &mut Recorder,
+) -> MessageInfo {
+    let telegram_api::Message::Message {
+        message,
+        media,
+        entities,
+    } = message_ptr;
+    MessageInfo {
+        content: get_message_content(
+            td,
+            get_message_text(
+                Some(&td.user_manager),
+                message,
+                entities,
+                true,
+                true,
+                recorder,
+            ),
+            media,
+        ),
+    }
+}
+
+// Ported from td/telegram/MessagesManager.cpp,
+// MessagesManager::parse_ephemeral_message(), for a bot, a message's content.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no check reads a message back through it")
+)]
+pub(crate) fn parse_ephemeral_message(
+    td: &Td,
+    message: telegram_api::EphemeralMessage,
+    recorder: &mut Recorder,
+) -> MessageInfo {
+    let telegram_api::EphemeralMessage::EphemeralMessage {
+        message,
+        entities,
+        media,
+    } = message;
+    MessageInfo {
+        content: get_message_content(
+            td,
+            get_message_text(
+                Some(&td.user_manager),
+                message,
+                entities,
+                true,
+                true,
+                recorder,
+            ),
+            media,
+        ),
+    }
+}
+
+// Ported from td/telegram/MessagesManager.cpp,
 // MessagesManager::on_update_sent_text_message(), for a bot, its read-back.
 pub(crate) fn on_update_sent_text_message(
     td: &Td,
     m: &mut Message,
+    message_media: Option<telegram_api::MessageMedia>,
     entities: Vec<telegram_api::MessageEntity>,
     recorder: &mut Recorder,
 ) {
@@ -68,12 +144,14 @@ pub(crate) fn on_update_sent_text_message(
         true,
         recorder,
     );
-    // Upstream builds the new content from the text and the message's media,
-    // a link preview at most, and keeps the old content where the two compare
-    // equal, so the content takes the new text either way.
-    m.content = MessageContent::MessageText(MessageText {
-        text: new_message_text,
-    });
+    let new_content = get_message_content(td, new_message_text, message_media);
+    if !matches!(new_content, MessageContent::MessageText(_)) {
+        return;
+    }
+
+    // Upstream keeps the old content where the two compare equal, so the
+    // content takes the new text either way.
+    m.content = new_content;
 }
 
 // Ported from td/telegram/MessagesManager.cpp,
@@ -98,7 +176,8 @@ pub(crate) fn get_message_object(td: &Td, m: &Message) -> td_api::Message {
 }
 
 // Ported from td/telegram/MessagesManager.cpp,
-// MessagesManager::process_input_message_content(), for a bot's text.
+// MessagesManager::process_input_message_content(), for a bot's text and each
+// captioned media.
 pub(crate) fn process_input_message_content(
     td: &Td,
     dialog_id: DialogId,
@@ -106,7 +185,7 @@ pub(crate) fn process_input_message_content(
     recorder: &mut Recorder,
 ) -> Result<InputMessageContent> {
     // Upstream reads is_premium here, which only stickers read, and then checks
-    // the chat's permissions, which a check takes to allow the text.
+    // the chat's permissions, which a check takes as granted.
     get_input_message_content(dialog_id, input_message_content, td, recorder)
 }
 
