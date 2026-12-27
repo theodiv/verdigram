@@ -53,7 +53,13 @@ pub(crate) fn on_update_sent_text_message(
     entities: Vec<telegram_api::MessageEntity>,
     recorder: &mut Recorder,
 ) {
-    let old_message_text = get_message_content_text(&m.content);
+    if !matches!(m.content, MessageContent::MessageText(_)) {
+        return;
+    }
+
+    let Some(old_message_text) = get_message_content_text(&m.content) else {
+        return;
+    };
     let new_message_text = get_message_text(
         Some(&td.user_manager),
         old_message_text.text.clone(),

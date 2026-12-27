@@ -14,10 +14,23 @@ use crate::tdlib::td_api;
 use crate::tdutils::status::{Result, Status};
 use crate::tdutils::utf8::utf8_length;
 
-// Ported from td/telegram/MessageContent.h, MessageContent, with a text alone.
+// Ported from td/telegram/MessageContent.h, MessageContent, with a text and
+// each captioned media.
+#[expect(
+    clippy::enum_variant_names,
+    reason = "each variant keeps the name of its upstream class"
+)]
 #[derive(Debug)]
 pub(crate) enum MessageContent {
     MessageText(MessageText),
+    MessageAnimation(MessageAnimation),
+    MessageAudio(MessageAudio),
+    MessageDocument(MessageDocument),
+    MessagePhoto(MessagePhoto),
+    MessageVideo(MessageVideo),
+    MessageVoiceNote(MessageVoiceNote),
+    MessagePaidMedia(MessagePaidMedia),
+    MessageWidget(MessageWidget),
 }
 
 // Ported from td/telegram/MessageContent.h, InputMessageContent, with the
@@ -33,22 +46,89 @@ pub(crate) struct MessageText {
     pub(crate) text: FormattedText,
 }
 
-// Ported from td/telegram/MessageContent.cpp, extract_input_caption(),
-// for a text.
+// Ported from td/telegram/MessageContent.cpp, MessageAnimation, with the
+// caption alone.
+#[derive(Debug)]
+pub(crate) struct MessageAnimation {
+    caption: FormattedText,
+}
+
+// Ported from td/telegram/MessageContent.cpp, MessageAudio, with the caption
+// alone.
+#[derive(Debug)]
+pub(crate) struct MessageAudio {
+    caption: FormattedText,
+}
+
+// Ported from td/telegram/MessageContent.cpp, MessageDocument, with the
+// caption alone.
+#[derive(Debug)]
+pub(crate) struct MessageDocument {
+    caption: FormattedText,
+}
+
+// Ported from td/telegram/MessageContent.cpp, MessagePhoto, with the caption
+// alone.
+#[derive(Debug)]
+pub(crate) struct MessagePhoto {
+    caption: FormattedText,
+}
+
+// Ported from td/telegram/MessageContent.cpp, MessageVideo, with the caption
+// alone.
+#[derive(Debug)]
+pub(crate) struct MessageVideo {
+    caption: FormattedText,
+}
+
+// Ported from td/telegram/MessageContent.cpp, MessageVoiceNote, with the
+// caption alone.
+#[derive(Debug)]
+pub(crate) struct MessageVoiceNote {
+    caption: FormattedText,
+}
+
+// Ported from td/telegram/MessageContent.cpp, MessagePaidMedia, with the
+// caption alone.
+#[derive(Debug)]
+pub(crate) struct MessagePaidMedia {
+    caption: FormattedText,
+}
+
+// Ported from td/telegram/MessageContent.cpp, MessageWidget, with the caption
+// alone.
+#[derive(Debug)]
+pub(crate) struct MessageWidget {
+    caption: FormattedText,
+}
+
+// Ported from td/telegram/MessageContent.cpp, extract_input_caption(), without
+// a poll's description.
 fn extract_input_caption(
     input_message_content: &mut td_api::InputMessageContent,
 ) -> Option<td_api::FormattedText> {
     match input_message_content {
+        td_api::InputMessageContent::InputMessageAnimation { caption } => caption.take(),
+        td_api::InputMessageContent::InputMessageAudio { caption } => caption.take(),
+        td_api::InputMessageContent::InputMessageDocument { caption } => caption.take(),
+        td_api::InputMessageContent::InputMessagePaidMedia { caption } => caption.take(),
+        td_api::InputMessageContent::InputMessagePhoto { caption } => caption.take(),
+        td_api::InputMessageContent::InputMessageVideo { caption } => caption.take(),
+        td_api::InputMessageContent::InputMessageVoiceNote { caption } => caption.take(),
+        td_api::InputMessageContent::InputMessageWidget { caption } => caption.take(),
+        td_api::InputMessageContent::InputMessageSharedWidget { caption } => caption.take(),
         td_api::InputMessageContent::InputMessageText { .. } => None,
     }
 }
 
 // Ported from td/telegram/MessageContent.cpp, create_input_message_content(),
-// for a bot's text.
+// for a bot's text and each captioned media, without a media's file and its
+// other arguments.
 fn create_input_message_content(
     dialog_id: DialogId,
     input_message_content: td_api::InputMessageContent,
     td: &Td,
+    caption: FormattedText,
     recorder: &mut Recorder,
 ) -> Result<InputMessageContent> {
     let content = match input_message_content {
@@ -71,14 +151,41 @@ fn create_input_message_content(
                 text: input_message_text.text,
             })
         }
+        td_api::InputMessageContent::InputMessageAnimation { .. } => {
+            MessageContent::MessageAnimation(MessageAnimation { caption })
+        }
+        td_api::InputMessageContent::InputMessageAudio { .. } => {
+            MessageContent::MessageAudio(MessageAudio { caption })
+        }
+        td_api::InputMessageContent::InputMessageDocument { .. } => {
+            MessageContent::MessageDocument(MessageDocument { caption })
+        }
+        td_api::InputMessageContent::InputMessagePaidMedia { .. } => {
+            MessageContent::MessagePaidMedia(MessagePaidMedia { caption })
+        }
+        td_api::InputMessageContent::InputMessagePhoto { .. } => {
+            MessageContent::MessagePhoto(MessagePhoto { caption })
+        }
+        td_api::InputMessageContent::InputMessageVideo { .. } => {
+            MessageContent::MessageVideo(MessageVideo { caption })
+        }
+        td_api::InputMessageContent::InputMessageVoiceNote { .. } => {
+            MessageContent::MessageVoiceNote(MessageVoiceNote { caption })
+        }
+        td_api::InputMessageContent::InputMessageWidget { .. } => {
+            MessageContent::MessageWidget(MessageWidget { caption })
+        }
+        td_api::InputMessageContent::InputMessageSharedWidget { .. } => {
+            MessageContent::MessageWidget(MessageWidget { caption })
+        }
     };
 
-    // A text sets no self-destruct type, which every chat takes.
+    // The server sets no self-destruct type, which every chat takes.
     Ok(InputMessageContent { content })
 }
 
 // Ported from td/telegram/MessageContent.cpp, get_input_message_content(), for
-// a bot's text.
+// a bot's text and each captioned media.
 pub(crate) fn get_input_message_content(
     dialog_id: DialogId,
     input_message_content: Option<td_api::InputMessageContent>,
@@ -92,8 +199,9 @@ pub(crate) fn get_input_message_content(
         ));
     };
 
-    // Upstream takes the file of a content that has one here, which a text
-    // has not.
+    // Upstream takes the file of a content that has one here, and
+    // create_input_message_content() checks it and a media's other arguments,
+    // all of which a check takes as valid.
     let caption = get_formatted_text(
         td,
         dialog_id,
@@ -110,39 +218,93 @@ pub(crate) fn get_input_message_content(
     {
         return Err(Status::error(400, "Message caption is too long"));
     }
-    create_input_message_content(dialog_id, input_message_content, td, recorder)
+    create_input_message_content(dialog_id, input_message_content, td, caption, recorder)
 }
 
 // Ported from td/telegram/MessageContent.cpp, get_message_content_object(), a
-// server message's text, without its link preview.
+// server message's text, without its link preview, or caption.
 pub(crate) fn get_message_content_object(
     content: &MessageContent,
     td: &Td,
     skip_bot_commands: bool,
     max_media_timestamp: i32,
 ) -> td_api::MessageContent {
+    let get_text_object = |text: &FormattedText| {
+        get_formatted_text_object(
+            Some(&td.user_manager),
+            text,
+            skip_bot_commands,
+            max_media_timestamp,
+        )
+    };
     match content {
+        MessageContent::MessageAnimation(m) => td_api::MessageContent::MessageAnimation {
+            caption: Some(get_text_object(&m.caption)),
+        },
+        MessageContent::MessageAudio(m) => td_api::MessageContent::MessageAudio {
+            caption: Some(get_text_object(&m.caption)),
+        },
+        MessageContent::MessageDocument(m) => td_api::MessageContent::MessageDocument {
+            caption: Some(get_text_object(&m.caption)),
+        },
+        MessageContent::MessagePhoto(m) => td_api::MessageContent::MessagePhoto {
+            caption: Some(get_text_object(&m.caption)),
+        },
         MessageContent::MessageText(m) => {
             // A text that can be an animated emoji stays a text, since a bot
             // gets no animated emoji (td/telegram/StickersManager.cpp,
             // StickersManager::get_animated_emoji_object(const string &emoji,
             //     CustomEmojiId custom_emoji_id)).
             td_api::MessageContent::MessageText {
-                text: Some(get_formatted_text_object(
-                    Some(&td.user_manager),
-                    &m.text,
-                    skip_bot_commands,
-                    max_media_timestamp,
-                )),
+                text: Some(get_text_object(&m.text)),
             }
         }
+        MessageContent::MessageVideo(m) => td_api::MessageContent::MessageVideo {
+            caption: Some(get_text_object(&m.caption)),
+        },
+        MessageContent::MessageVoiceNote(m) => td_api::MessageContent::MessageVoiceNote {
+            caption: Some(get_text_object(&m.caption)),
+        },
+        MessageContent::MessagePaidMedia(m) => td_api::MessageContent::MessagePaidMedia {
+            caption: Some(get_text_object(&m.caption)),
+        },
+        MessageContent::MessageWidget(m) => td_api::MessageContent::MessageWidget {
+            caption: Some(get_text_object(&m.caption)),
+        },
     }
 }
 
-// Ported from td/telegram/MessageContent.cpp, get_message_content_text(), for
-// a text.
-pub(crate) fn get_message_content_text(content: &MessageContent) -> &FormattedText {
+// Ported from td/telegram/MessageContent.cpp, get_message_content_text(),
+// without a game, a gift, or a poll.
+pub(crate) fn get_message_content_text(content: &MessageContent) -> Option<&FormattedText> {
     match content {
-        MessageContent::MessageText(m) => &m.text,
+        MessageContent::MessageText(m) => Some(&m.text),
+        MessageContent::MessageAnimation(_)
+        | MessageContent::MessageAudio(_)
+        | MessageContent::MessageDocument(_)
+        | MessageContent::MessagePhoto(_)
+        | MessageContent::MessageVideo(_)
+        | MessageContent::MessageVoiceNote(_)
+        | MessageContent::MessagePaidMedia(_)
+        | MessageContent::MessageWidget(_) => get_message_content_caption(content),
     }
 }
+
+// Ported from td/telegram/MessageContent.cpp, get_message_content_caption(),
+// without an invoice.
+fn get_message_content_caption(content: &MessageContent) -> Option<&FormattedText> {
+    match content {
+        MessageContent::MessageAnimation(m) => Some(&m.caption),
+        MessageContent::MessageAudio(m) => Some(&m.caption),
+        MessageContent::MessageDocument(m) => Some(&m.caption),
+        MessageContent::MessagePaidMedia(m) => Some(&m.caption),
+        MessageContent::MessagePhoto(m) => Some(&m.caption),
+        MessageContent::MessageVideo(m) => Some(&m.caption),
+        MessageContent::MessageVoiceNote(m) => Some(&m.caption),
+        MessageContent::MessageWidget(m) => Some(&m.caption),
+        MessageContent::MessageText(_) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -28,7 +28,18 @@ pub(crate) fn process_input_message_text(
     for_draft: bool,
     recorder: &mut Recorder,
 ) -> Result<InputMessageText> {
-    let td_api::InputMessageContent::InputMessageText { text } = input_message_content;
+    let text = match input_message_content {
+        td_api::InputMessageContent::InputMessageText { text } => text,
+        td_api::InputMessageContent::InputMessageAnimation { .. }
+        | td_api::InputMessageContent::InputMessageAudio { .. }
+        | td_api::InputMessageContent::InputMessageDocument { .. }
+        | td_api::InputMessageContent::InputMessagePaidMedia { .. }
+        | td_api::InputMessageContent::InputMessagePhoto { .. }
+        | td_api::InputMessageContent::InputMessageVideo { .. }
+        | td_api::InputMessageContent::InputMessageVoiceNote { .. }
+        | td_api::InputMessageContent::InputMessageWidget { .. }
+        | td_api::InputMessageContent::InputMessageSharedWidget { .. } => None,
+    };
     // Upstream reads the link preview options here, which the port's
     // inputMessageText does not carry, so only a draft's text may be empty.
     let text = get_formatted_text(td, dialog_id, text, for_draft, for_draft, None, recorder)?;

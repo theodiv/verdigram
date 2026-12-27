@@ -9,7 +9,7 @@ use crate::server::client::{
 use crate::server::query::Query;
 use crate::tdlib::dialog_id::DialogId;
 use crate::tdlib::message_content::get_message_content_text;
-use crate::tdlib::message_entity::get_input_message_entities;
+use crate::tdlib::message_entity::{FormattedText, get_input_message_entities};
 use crate::tdlib::messages_manager::{
     Message, get_message_object, on_update_sent_text_message, process_input_message_content,
 };
@@ -234,8 +234,11 @@ fn send_message(field: &[u8], parse_mode: &[u8], entities: &[u8]) -> Verdict {
     };
 
     // The send query encodes the text's entities as Telegram's servers take
-    // them (td/telegram/MessagesManager.cpp, SendMessageQuery::send()).
-    let text = get_message_content_text(&content.content);
+    // them (td/telegram/MessagesManager.cpp, SendMessageQuery::send()), an
+    // empty text where the content holds none (td/telegram/MessagesManager.cpp,
+    // MessagesManager::on_text_message_ready_to_send()).
+    let empty_text = FormattedText::default();
+    let text = get_message_content_text(&content.content).unwrap_or(&empty_text);
     let sent = get_input_message_entities(&td.user_manager, &text.entities, &mut recorder);
     let mut marks = text_marks(&text.text);
     marks.extend(entity_marks(&sent));

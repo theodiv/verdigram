@@ -190,8 +190,27 @@ pub(crate) struct JsonMessage<'a> {
 }
 
 impl<'a> JsonMessage<'a> {
+    // Ported from telegram-bot-api/Client.cpp,
+    // Client::JsonMessage::add_caption(), without show_caption_above_media.
+    fn add_caption(caption: &'a td_api::FormattedText) -> (&'a [u8], Option<Vec<JsonEntity>>) {
+        if !caption.text.is_empty() {
+            let mut entities = None;
+            if !caption.entities.is_empty() {
+                entities = Some(
+                    JsonVectorEntities {
+                        entities: &caption.entities,
+                    }
+                    .store(),
+                );
+            }
+            return (&caption.text, entities);
+        }
+        (&[], None)
+    }
+
     // Ported from telegram-bot-api/Client.cpp, Client::JsonMessage::store(),
-    // the text and the entities of a text message.
+    // the text and the entities of a text message, or the caption and its
+    // entities of each captioned media.
     pub(crate) fn store(&self) -> (&'a [u8], Option<Vec<JsonEntity>>) {
         match &self.message.content {
             Some(td_api::MessageContent::MessageText { text: Some(text) }) => {
@@ -206,9 +225,43 @@ impl<'a> JsonMessage<'a> {
                 }
                 (&text.text, entities)
             }
+            Some(td_api::MessageContent::MessageAnimation {
+                caption: Some(caption),
+            }) => Self::add_caption(caption),
+            Some(td_api::MessageContent::MessageAudio {
+                caption: Some(caption),
+            }) => Self::add_caption(caption),
+            Some(td_api::MessageContent::MessageDocument {
+                caption: Some(caption),
+            }) => Self::add_caption(caption),
+            Some(td_api::MessageContent::MessagePaidMedia {
+                caption: Some(caption),
+            }) => Self::add_caption(caption),
+            Some(td_api::MessageContent::MessagePhoto {
+                caption: Some(caption),
+            }) => Self::add_caption(caption),
+            Some(td_api::MessageContent::MessageVideo {
+                caption: Some(caption),
+            }) => Self::add_caption(caption),
+            Some(td_api::MessageContent::MessageVoiceNote {
+                caption: Some(caption),
+            }) => Self::add_caption(caption),
+            Some(td_api::MessageContent::MessageWidget {
+                caption: Some(caption),
+            }) => Self::add_caption(caption),
             // TDLib fills both in each message it sends, and upstream reads
             // them unchecked.
             None | Some(td_api::MessageContent::MessageText { text: None }) => (&[], None),
+            Some(
+                td_api::MessageContent::MessageAnimation { caption: None }
+                | td_api::MessageContent::MessageAudio { caption: None }
+                | td_api::MessageContent::MessageDocument { caption: None }
+                | td_api::MessageContent::MessagePaidMedia { caption: None }
+                | td_api::MessageContent::MessagePhoto { caption: None }
+                | td_api::MessageContent::MessageVideo { caption: None }
+                | td_api::MessageContent::MessageVoiceNote { caption: None }
+                | td_api::MessageContent::MessageWidget { caption: None },
+            ) => (&[], None),
         }
     }
 }
