@@ -1,6 +1,7 @@
 use super::*;
 
-use crate::tdlib::message_content::MessageContent;
+use crate::tdlib::documents_manager::DocumentsManager;
+use crate::tdlib::message_content::{MessageContent, MessageText};
 use crate::tdlib::message_entity::{FormattedText, MessageEntity, Type};
 use crate::tdlib::option_manager::OptionManager;
 use crate::tdlib::user_id::UserId;
@@ -8,6 +9,7 @@ use crate::tdlib::user_manager::UserManager;
 
 fn td() -> Td {
     Td {
+        documents_manager: DocumentsManager,
         option_manager: OptionManager,
         user_manager: UserManager {
             my_id: UserId::new(42),
@@ -40,26 +42,97 @@ fn message(text: &[u8], entities: Vec<MessageEntity>) -> Message {
     }))
 }
 
+fn server_bold() -> Vec<telegram_api::MessageEntity> {
+    vec![telegram_api::MessageEntity::MessageEntityBold {
+        offset: 0,
+        length: 1,
+    }]
+}
+
+fn text_and_entities(text: &FormattedText) -> (&[u8], &[MessageEntity]) {
+    (text.text.as_slice(), text.entities.as_slice())
+}
+
 #[test]
-fn on_update_sent_text_message_reads_the_text_back_with_the_servers_entities() {
-    let mut m = message(b"ab", vec![]);
-    on_update_sent_text_message(
+fn parse_telegram_api_message_reads_the_caption_back_with_the_servers_entities() {
+    let message_info = parse_telegram_api_message(
         &td(),
-        &mut m,
-        vec![telegram_api::MessageEntity::MessageEntityBold {
-            offset: 0,
-            length: 1,
-        }],
+        telegram_api::Message::Message {
+            message: b"ab".to_vec(),
+            media: Some(telegram_api::MessageMedia::MessageMediaPhoto),
+            entities: server_bold(),
+        },
         &mut Recorder::default(),
     );
-    let text = get_message_content_text(&m.content).expect("a text");
+
+    assert!(matches!(
+        message_info.content,
+        MessageContent::MessagePhoto(_)
+    ));
+    let caption = get_message_content_text(&message_info.content).expect("a caption");
     assert_eq!(
-        (text.text.as_slice(), text.entities.as_slice()),
+        text_and_entities(caption),
         (
             b"ab".as_slice(),
             [MessageEntity::new(Type::Bold, 0, 1, Vec::new())].as_slice()
         )
     );
+}
+
+#[test]
+fn parse_ephemeral_message_reads_the_caption_back_with_the_servers_entities() {
+    let message_info = parse_ephemeral_message(
+        &td(),
+        telegram_api::EphemeralMessage::EphemeralMessage {
+            message: b"ab".to_vec(),
+            entities: server_bold(),
+            media: Some(telegram_api::MessageMedia::MessageMediaPhoto),
+        },
+        &mut Recorder::default(),
+    );
+
+    assert!(matches!(
+        message_info.content,
+        MessageContent::MessagePhoto(_)
+    ));
+    let caption = get_message_content_text(&message_info.content).expect("a caption");
+    assert_eq!(
+        text_and_entities(caption),
+        (
+            b"ab".as_slice(),
+            [MessageEntity::new(Type::Bold, 0, 1, Vec::new())].as_slice()
+        )
+    );
+}
+
+#[test]
+fn on_update_sent_text_message_reads_the_text_back_with_the_servers_entities() {
+    let mut m = message(b"ab", vec![]);
+    on_update_sent_text_message(&td(), &mut m, None, server_bold(), &mut Recorder::default());
+    let text = get_message_content_text(&m.content).expect("a text");
+    assert_eq!(
+        text_and_entities(text),
+        (
+            b"ab".as_slice(),
+            [MessageEntity::new(Type::Bold, 0, 1, Vec::new())].as_slice()
+        )
+    );
+}
+
+#[test]
+fn on_update_sent_text_message_keeps_the_text_when_the_answer_holds_other_media() {
+    let mut m = message(b"ab", vec![]);
+    on_update_sent_text_message(
+        &td(),
+        &mut m,
+        Some(telegram_api::MessageMedia::MessageMediaPhoto),
+        server_bold(),
+        &mut Recorder::default(),
+    );
+
+    assert!(matches!(m.content, MessageContent::MessageText(_)));
+    let text = get_message_content_text(&m.content).expect("a text");
+    assert_eq!(text_and_entities(text), (b"ab".as_slice(), [].as_slice()));
 }
 
 #[test]
@@ -78,22 +151,11 @@ fn on_update_sent_text_message_leaves_a_content_that_is_no_text() {
     .expect("a photo");
     let mut m = Message::new(content.content);
 
-    on_update_sent_text_message(
-        &td(),
-        &mut m,
-        vec![telegram_api::MessageEntity::MessageEntityBold {
-            offset: 0,
-            length: 1,
-        }],
-        &mut Recorder::default(),
-    );
+    on_update_sent_text_message(&td(), &mut m, None, server_bold(), &mut Recorder::default());
 
     assert!(matches!(m.content, MessageContent::MessagePhoto(_)));
     let caption = get_message_content_text(&m.content).expect("a caption");
-    assert_eq!(
-        (caption.text.as_slice(), caption.entities.as_slice()),
-        (b"a".as_slice(), [].as_slice())
-    );
+    assert_eq!(text_and_entities(caption), (b"a".as_slice(), [].as_slice()));
 }
 
 #[test]

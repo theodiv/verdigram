@@ -3,6 +3,8 @@ pub(crate) mod chat_id;
 pub(crate) mod cleaning;
 pub(crate) mod custom_emoji_id;
 pub(crate) mod dialog_id;
+pub(crate) mod document;
+pub(crate) mod documents_manager;
 pub(crate) mod formatted_date;
 pub(crate) mod input_message_text;
 pub(crate) mod link_manager;

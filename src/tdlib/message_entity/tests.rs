@@ -1,5 +1,6 @@
 use super::*;
 
+use crate::tdlib::documents_manager::DocumentsManager;
 use crate::tdlib::option_manager::OptionManager;
 use crate::upstream::pinned_source;
 
@@ -2008,6 +2009,7 @@ fn get_message_text_cleans_a_text_it_cannot_fix_and_finds_no_entities() {
 #[test]
 fn get_formatted_text_trims_unless_asked_not_to_and_counts_the_trimmed_start() {
     let td = Td {
+        documents_manager: DocumentsManager,
         option_manager: OptionManager,
         user_manager: user_manager(),
     };

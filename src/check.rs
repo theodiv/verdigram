@@ -8,6 +8,7 @@ use crate::server::client::{
 };
 use crate::server::query::Query;
 use crate::tdlib::dialog_id::DialogId;
+use crate::tdlib::documents_manager::DocumentsManager;
 use crate::tdlib::message_content::get_message_content_text;
 use crate::tdlib::message_entity::{FormattedText, get_input_message_entities};
 use crate::tdlib::messages_manager::{
@@ -246,8 +247,10 @@ fn send_message(field: &[u8], parse_mode: &[u8], entities: &[u8]) -> Verdict {
 
     // TDLib reads the sent message back, and the server writes it as the bot
     // gets it (telegram-bot-api/Client.cpp, Client::on_message_send_succeeded()).
+    // Telegram's servers answer a text with a link preview at most, which keeps
+    // the text (td/telegram/MessageContent.cpp, get_message_content()).
     let mut m = Message::new(content.content);
-    on_update_sent_text_message(&td, &mut m, entities, &mut recorder);
+    on_update_sent_text_message(&td, &mut m, None, entities, &mut recorder);
     marks.extend(build_marks(&recorder));
     let message = get_message_object(&td, &m);
     let (text, json_entities) = JsonMessage { message: &message }.store();
@@ -290,6 +293,7 @@ fn entity(json_entity: JsonEntity) -> Option<Entity> {
 /// Returns TDLib as the server runs it.
 fn td() -> Td {
     Td {
+        documents_manager: DocumentsManager,
         option_manager: OptionManager,
         user_manager: UserManager {
             my_id: UserId::new(BOT_USER_ID),
@@ -407,6 +411,7 @@ mod tests {
     #[test]
     fn echo_sends_back_a_mention_in_the_form_a_message_holds() {
         let td = Td {
+            documents_manager: DocumentsManager,
             option_manager: OptionManager,
             user_manager: UserManager {
                 my_id: UserId::new(42),
