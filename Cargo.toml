@@ -1,6 +1,6 @@
 [package]
 name = "verdigram"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.85"
 description = "Telegram message formatting checker ported from the Bot API server"
@@ -43,8 +43,11 @@ required-features = ["cli"]
 name = "differential"
 path = "tests/differential/main.rs"
 
-[dependencies]
-clap = { version = "4.0.15", default-features = false, features = ["error-context", "help", "std", "usage"], optional = true }
+[dependencies.clap]
+version = "4.0.15"
+default-features = false
+features = ["error-context", "help", "std", "usage"]
+optional = true
 
 [dev-dependencies]
 tempfile = { version = "3", default-features = false }
