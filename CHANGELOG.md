@@ -14,6 +14,8 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Mark with `Ipv6Host` a verdict whose parse mode drops a link to an IPv6 host
   another C library parses.
 - Add `--parse-mode`, which checks `sendMessage`'s `text` in its `parse_mode`.
+- Add a one-letter short form for each flag: `-m`, `-p`, `-e`, `-F`, `-P`, `-h`,
+  and `-V`.
 
 ## [0.2.0] - 2026-12-25
 
