@@ -248,6 +248,129 @@ fn get_message_content_reads_a_message_without_media_as_a_text() {
     );
 }
 
+fn old_caption() -> FormattedText {
+    FormattedText {
+        text: b"old".to_vec(),
+        entities: Vec::new(),
+    }
+}
+
+fn copy_options(replace_caption: bool) -> MessageCopyOptions {
+    MessageCopyOptions {
+        send_copy: true,
+        replace_caption,
+        new_caption: bold_text(),
+    }
+}
+
+fn caption_text(content: &MessageContent) -> Option<&[u8]> {
+    get_message_content_text(content).map(|text| text.text.as_slice())
+}
+
+#[test]
+fn dup_message_content_gives_a_copy_of_each_media_its_new_caption() {
+    let copyable_media = || {
+        [
+            MessageContent::MessageAnimation(MessageAnimation {
+                caption: old_caption(),
+            }),
+            MessageContent::MessageAudio(MessageAudio {
+                caption: old_caption(),
+            }),
+            MessageContent::MessageDocument(MessageDocument {
+                caption: old_caption(),
+            }),
+            MessageContent::MessagePhoto(MessagePhoto {
+                caption: old_caption(),
+            }),
+            MessageContent::MessageVideo(MessageVideo {
+                caption: old_caption(),
+            }),
+            MessageContent::MessageVoiceNote(MessageVoiceNote {
+                caption: old_caption(),
+            }),
+        ]
+    };
+    for r#type in [
+        MessageContentDupType::Copy,
+        MessageContentDupType::ServerCopy,
+    ] {
+        for content in copyable_media() {
+            let case = format!("{} as {type:?}", kind(&content));
+            let copy = dup_message_content(&content, r#type, copy_options(true)).expect(&case);
+
+            assert_eq!(kind(&copy), kind(&content), "{case}");
+            let caption = get_message_content_caption(&copy).expect(&case);
+            assert_eq!(
+                (caption.text.as_slice(), caption.entities.as_slice()),
+                (
+                    b"a".as_slice(),
+                    [MessageEntity::new(Type::Bold, 0, 1, Vec::new())].as_slice()
+                ),
+                "{case}"
+            );
+        }
+    }
+}
+
+#[test]
+fn dup_message_content_keeps_the_caption_of_a_copy_that_does_not_replace_it() {
+    let content = MessageContent::MessagePhoto(MessagePhoto {
+        caption: old_caption(),
+    });
+    let copy = dup_message_content(&content, MessageContentDupType::Copy, copy_options(false))
+        .expect("a copy");
+
+    assert_eq!(caption_text(&copy), Some(b"old".as_slice()));
+}
+
+#[test]
+fn dup_message_content_copies_no_paid_media_or_widget_but_forwards_them() {
+    let contents = || {
+        [
+            MessageContent::MessagePaidMedia(MessagePaidMedia {
+                caption: old_caption(),
+            }),
+            MessageContent::MessageWidget(MessageWidget {
+                caption: old_caption(),
+            }),
+        ]
+    };
+    for r#type in [
+        MessageContentDupType::Copy,
+        MessageContentDupType::ServerCopy,
+    ] {
+        for content in contents() {
+            assert!(
+                dup_message_content(&content, r#type, copy_options(true)).is_none(),
+                "{} as {type:?}",
+                kind(&content)
+            );
+        }
+    }
+    for content in contents() {
+        let case = kind(&content);
+        let forward = dup_message_content(
+            &content,
+            MessageContentDupType::Forward,
+            MessageCopyOptions::default(),
+        )
+        .expect(case);
+        assert_eq!(caption_text(&forward), Some(b"old".as_slice()), "{case}");
+    }
+}
+
+#[test]
+fn dup_message_content_keeps_a_copied_texts_text() {
+    let content = MessageContent::MessageText(MessageText {
+        text: old_caption(),
+    });
+    let copy = dup_message_content(&content, MessageContentDupType::Copy, copy_options(true))
+        .expect("a copy");
+
+    assert_eq!(caption_text(&copy), Some(b"old".as_slice()));
+}
+
 #[test]
 fn get_message_content_object_writes_each_captioned_medias_caption() {
     let text = bold_text;

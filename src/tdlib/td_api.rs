@@ -122,6 +122,15 @@ pub(crate) enum TextEntityType {
     },
 }
 
+// Ported from td/generate/scheme/td_api.tl, messageCopyOptions, without
+// new_show_caption_above_media.
+#[cfg_attr(not(test), expect(dead_code, reason = "no ported handler builds it"))]
+pub(crate) struct MessageCopyOptions {
+    pub(crate) send_copy: bool,
+    pub(crate) replace_caption: bool,
+    pub(crate) new_caption: Option<FormattedText>,
+}
+
 // Ported from td/generate/scheme/td_api.tl, InputMessageContent, with
 // inputMessageText, without the link preview options and clear_draft, and each
 // captioned media with its caption alone.

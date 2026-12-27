@@ -169,10 +169,18 @@ impl MessageEntity {
 }
 
 // Ported from td/telegram/MessageEntity.h, FormattedText.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct FormattedText {
     pub(crate) text: Vec<u8>,
     pub(crate) entities: Vec<MessageEntity>,
+}
+
+impl FormattedText {
+    // Ported from td/telegram/MessageEntity.h, FormattedText::is_empty().
+    #[cfg_attr(not(test), expect(dead_code, reason = "no check copies a message yet"))]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.text.is_empty()
+    }
 }
 
 // Ported from td/telegram/MessageEntity.cpp,
