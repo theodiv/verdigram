@@ -284,7 +284,6 @@ pub(crate) fn get_message_content(
 }
 
 // Ported from td/telegram/MessageContent.cpp, dup_message_content().
-#[cfg_attr(not(test), expect(dead_code, reason = "no check copies a message yet"))]
 pub(crate) fn dup_message_content(
     content: &MessageContent,
     r#type: MessageContentDupType,

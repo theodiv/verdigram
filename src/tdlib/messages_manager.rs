@@ -50,7 +50,6 @@ impl Message {
 
 // Ported from td/telegram/MessagesManager.h,
 // MessagesManager::ForwardedMessages::CopiedMessage, with its content alone.
-#[cfg_attr(not(test), expect(dead_code, reason = "no check copies a message yet"))]
 pub(crate) struct CopiedMessage {
     pub(crate) content: MessageContent,
 }
@@ -58,16 +57,15 @@ pub(crate) struct CopiedMessage {
 // Ported from td/telegram/MessagesManager.h,
 // MessagesManager::ForwardedMessages::ForwardedMessageContent, with its content
 // and its dup type alone.
-#[cfg_attr(not(test), expect(dead_code, reason = "no check copies a message yet"))]
 pub(crate) struct ForwardedMessageContent {
     pub(crate) content: MessageContent,
+    #[cfg(test)]
     pub(crate) dup_type: MessageContentDupType,
 }
 
 // Ported from td/telegram/MessagesManager.h,
 // MessagesManager::ForwardedMessages, with copied_messages,
 // forwarded_message_contents, and drop_media_captions alone.
-#[cfg_attr(not(test), expect(dead_code, reason = "no check copies a message yet"))]
 pub(crate) struct ForwardedMessages {
     pub(crate) copied_messages: Vec<CopiedMessage>,
     pub(crate) forwarded_message_contents: Vec<ForwardedMessageContent>,
@@ -111,10 +109,6 @@ pub(crate) fn parse_telegram_api_message(
 
 // Ported from td/telegram/MessagesManager.cpp,
 // MessagesManager::parse_ephemeral_message(), for a bot, a message's content.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no check reads a message back through it")
-)]
 pub(crate) fn parse_ephemeral_message(
     td: &Td,
     message: telegram_api::EphemeralMessage,
@@ -211,7 +205,6 @@ pub(crate) fn process_input_message_content(
 
 // Ported from td/telegram/MessagesManager.cpp,
 // MessagesManager::edit_message_text(), for a bot, the text its query sends.
-#[cfg_attr(not(test), expect(dead_code, reason = "no check edits a message yet"))]
 pub(crate) fn edit_message_text(
     td: &Td,
     dialog_id: DialogId,
@@ -247,7 +240,6 @@ pub(crate) fn edit_message_text(
 // Ported from td/telegram/MessagesManager.cpp,
 // MessagesManager::edit_message_caption(), for a bot, the caption its query
 // sends, without the caption's position.
-#[cfg_attr(not(test), expect(dead_code, reason = "no check edits a message yet"))]
 pub(crate) fn edit_message_caption(
     td: &Td,
     dialog_id: DialogId,
@@ -270,7 +262,6 @@ fn get_message_max_media_timestamp(m: &Message) -> i32 {
 // Ported from td/telegram/MessagesManager.cpp,
 // MessagesManager::get_forwarded_messages(), its copy of each message's
 // content.
-#[cfg_attr(not(test), expect(dead_code, reason = "no check copies a message yet"))]
 pub(crate) fn get_forwarded_messages(
     contents: &[MessageContent],
     copy_options: Vec<MessageCopyOptions>,
@@ -316,6 +307,7 @@ pub(crate) fn get_forwarded_messages(
                 .forwarded_message_contents
                 .push(ForwardedMessageContent {
                     content,
+                    #[cfg(test)]
                     dup_type: r#type,
                 });
         }

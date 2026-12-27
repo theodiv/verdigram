@@ -238,7 +238,6 @@ pub(crate) enum MessageEntity {
 
 // Ported from td/generate/scheme/telegram_api.tl, EphemeralMessage, without
 // its fields but message, entities, and media.
-#[cfg_attr(not(test), expect(dead_code, reason = "no check's echo builds it"))]
 pub(crate) enum EphemeralMessage {
     EphemeralMessage {
         message: Vec<u8>,

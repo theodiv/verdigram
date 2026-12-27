@@ -1,7 +1,6 @@
 use super::*;
 
 use crate::tdlib::documents_manager::DocumentsManager;
-use crate::tdlib::message_entity::{MessageEntity, Type};
 use crate::tdlib::option_manager::OptionManager;
 use crate::tdlib::user_id::UserId;
 use crate::tdlib::user_manager::UserManager;
@@ -44,28 +43,6 @@ fn copy_options(options: Option<td_api::MessageCopyOptions>) -> MessageCopyOptio
         &mut Recorder::default(),
     )
     .expect("copy options")
-}
-
-#[test]
-fn get_message_copy_options_processes_a_new_caption() {
-    let bold = td_api::TextEntity {
-        offset: 1,
-        length: 1,
-        r#type: Some(td_api::TextEntityType::TextEntityTypeBold),
-    };
-    let copy_options = copy_options(Some(options(true, true, b" a ", vec![Some(bold)])));
-
-    assert!(copy_options.send_copy && copy_options.replace_caption);
-    assert_eq!(
-        (
-            copy_options.new_caption.text.as_slice(),
-            copy_options.new_caption.entities.as_slice()
-        ),
-        (
-            b"a".as_slice(),
-            [MessageEntity::new(Type::Bold, 0, 1, Vec::new())].as_slice()
-        )
-    );
 }
 
 #[test]

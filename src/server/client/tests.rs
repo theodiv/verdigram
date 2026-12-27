@@ -415,50 +415,6 @@ fn get_caption_reads_the_markup_of_its_parse_mode() {
 }
 
 #[test]
-fn an_empty_caption_has_its_entities_read_where_an_empty_text_is_refused() {
-    let entities = br#"[{"offset":0,"length":1}]"#.as_slice();
-    let text_query = Query {
-        args: vec![
-            (b"text".as_slice(), b"".as_slice()),
-            (b"entities".as_slice(), entities),
-        ],
-    };
-    let caption_query = Query {
-        args: vec![
-            (b"caption".as_slice(), b"".as_slice()),
-            (b"caption_entities".as_slice(), entities),
-        ],
-    };
-    let recorder = &mut Recorder::default();
-    let cases: [(&str, Option<Status>, &[u8]); 4] = [
-        (
-            "editMessageText",
-            process_edit_message_text_query(&text_query, recorder).err(),
-            b"Message text is empty",
-        ),
-        (
-            "editEphemeralMessageText",
-            process_edit_ephemeral_message_text_query(&text_query, recorder).err(),
-            b"Message text is empty",
-        ),
-        (
-            "editMessageCaption",
-            process_edit_message_caption_query(&caption_query, recorder).err(),
-            b"Can't parse MessageEntity: Can't find field \"type\"",
-        ),
-        (
-            "editEphemeralMessageCaption",
-            process_edit_ephemeral_message_caption_query(&caption_query, recorder).err(),
-            b"Can't parse MessageEntity: Can't find field \"type\"",
-        ),
-    ];
-    for (method, error, message) in cases {
-        let error = error.expect(method);
-        assert_eq!((error.code(), error.message()), (400, message), "{method}");
-    }
-}
-
-#[test]
 fn a_copy_replaces_its_caption_only_where_the_request_carries_one() {
     type Case = (
         &'static str,

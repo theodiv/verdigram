@@ -80,32 +80,6 @@ fn parse_telegram_api_message_reads_the_caption_back_with_the_servers_entities()
 }
 
 #[test]
-fn parse_ephemeral_message_reads_the_caption_back_with_the_servers_entities() {
-    let message_info = parse_ephemeral_message(
-        &td(),
-        telegram_api::EphemeralMessage::EphemeralMessage {
-            message: b"ab".to_vec(),
-            entities: server_bold(),
-            media: Some(telegram_api::MessageMedia::MessageMediaPhoto),
-        },
-        &mut Recorder::default(),
-    );
-
-    assert!(matches!(
-        message_info.content,
-        MessageContent::MessagePhoto(_)
-    ));
-    let caption = get_message_content_text(&message_info.content).expect("a caption");
-    assert_eq!(
-        text_and_entities(caption),
-        (
-            b"ab".as_slice(),
-            [MessageEntity::new(Type::Bold, 0, 1, Vec::new())].as_slice()
-        )
-    );
-}
-
-#[test]
 fn on_update_sent_text_message_reads_the_text_back_with_the_servers_entities() {
     let mut m = message(b"ab", vec![]);
     on_update_sent_text_message(&td(), &mut m, None, server_bold(), &mut Recorder::default());
@@ -289,36 +263,6 @@ fn edit_message_text_refuses_no_content_or_a_content_that_is_no_text() {
 }
 
 #[test]
-fn edit_message_text_takes_a_text_past_4096_code_points() {
-    let text = "ы".repeat(4097);
-    let new_text = edit_message_text(
-        &td(),
-        dialog_id(),
-        input_message_text(text.as_bytes(), vec![]),
-        &mut Recorder::default(),
-    )
-    .expect("a text");
-
-    assert_eq!(new_text.text, text.as_bytes());
-}
-
-#[test]
-fn edit_message_caption_takes_a_blank_caption_as_empty() {
-    let caption = edit_message_caption(
-        &td(),
-        dialog_id(),
-        Some(td_api::FormattedText {
-            text: b" \n ".to_vec(),
-            entities: Vec::new(),
-        }),
-        &mut Recorder::default(),
-    )
-    .expect("a caption");
-
-    assert_eq!(text_and_entities(&caption), (b"".as_slice(), [].as_slice()));
-}
-
-#[test]
 fn a_bots_message_admits_no_media_timestamp() {
     assert_eq!(get_message_max_media_timestamp(&message(b"a", vec![])), -1);
 }
@@ -355,21 +299,6 @@ fn get_forwarded_messages_leaves_a_copy_with_an_empty_caption_to_the_servers() {
     };
     assert_eq!(server_copy.dup_type, MessageContentDupType::ServerCopy);
     assert!(forwarded.drop_media_captions);
-}
-
-#[test]
-fn get_forwarded_messages_copies_a_message_with_a_new_caption_itself() {
-    let forwarded = get_forwarded_messages(&[copied_photo()], vec![copy_options(true, b"a")]);
-
-    assert!(forwarded.forwarded_message_contents.is_empty());
-    let [copy] = forwarded.copied_messages.as_slice() else {
-        panic!("one local copy");
-    };
-    assert_eq!(
-        get_message_content_text(&copy.content).map(|caption| caption.text.as_slice()),
-        Some(b"a".as_slice())
-    );
-    assert!(!forwarded.drop_media_captions);
 }
 
 #[test]

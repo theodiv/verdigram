@@ -28,10 +28,12 @@ Options:
 
 - `--method <NAME>` — the method whose field a check takes, as the Bot API's
   documentation names it, in any case of its ASCII letters, as the server
-  matches a method's name: `sendMessage`, whose field is its `text`, and
-  `sendAnimation`, `sendAudio`, `sendDocument`, `sendLivePhoto`, `sendPhoto`,
-  `sendVideo`, `sendVoice`, `sendPaidMedia`, `sendWidget`, and
-  `sendSharedWidget`, whose field is their `caption`.
+  matches a method's name: `sendMessage`, `editMessageText`, and
+  `editEphemeralMessageText`, whose field is their `text`, and `sendAnimation`,
+  `sendAudio`, `sendDocument`, `sendLivePhoto`, `sendPhoto`, `sendVideo`,
+  `sendVoice`, `sendPaidMedia`, `sendWidget`, `sendSharedWidget`, `copyMessage`,
+  `editMessageCaption`, and `editEphemeralMessageCaption`, whose field is their
+  `caption`.
 - `--parse-mode <MODE>` — the parameter beside the field that names its
   markup, the method's `parse_mode`, its bytes as given, in UTF-8 on Windows;
   none by default. The server matches each mode in any case of its ASCII
@@ -70,7 +72,8 @@ escaped as the server escapes the strings it writes, a character past ASCII as a
 `\u` escape:
 
 - An acceptance, `{"ok":true,"text":…,"entities":[…],"marks":[…]}`, holds the
-  text and the entities the bot reads back, a caption's under the same keys,
+  text and the entities the bot reads back, or those the message holds where
+  the method returns `True` or a message ID, a caption's under the same keys,
   each entity as the Bot API writes it, a `text_mention`'s `user` holding its
   `id` alone, and none of the entities the server finds in a text.
 - A refusal, `{"ok":false,"error_code":…,"description":…,"marks":[…]}`, holds in

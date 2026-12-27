@@ -124,7 +124,6 @@ pub(crate) enum TextEntityType {
 
 // Ported from td/generate/scheme/td_api.tl, messageCopyOptions, without
 // new_show_caption_above_media.
-#[cfg_attr(not(test), expect(dead_code, reason = "no check copies a message yet"))]
 pub(crate) struct MessageCopyOptions {
     pub(crate) send_copy: bool,
     pub(crate) replace_caption: bool,

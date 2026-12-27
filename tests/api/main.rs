@@ -20,6 +20,14 @@ const MEDIA_SENDS: [&str; 10] = [
     "sendSharedWidget",
 ];
 
+const TEXT_EDITS: [&str; 2] = ["editMessageText", "editEphemeralMessageText"];
+
+const CAPTION_EDITS_AND_COPY: [&str; 3] = [
+    "copyMessage",
+    "editMessageCaption",
+    "editEphemeralMessageCaption",
+];
+
 fn marks(verdict: &Verdict) -> Vec<(MarkKind, DependsOn, MarkScope)> {
     let marks = match verdict {
         Verdict::Accepted(accepted) => accepted.marks(),
@@ -35,6 +43,8 @@ fn marks(verdict: &Verdict) -> Vec<(MarkKind, DependsOn, MarkScope)> {
 fn a_method_parses_from_its_name_in_any_case_of_its_ascii_letters() {
     for (name, method) in [
         ("sendMessage", Method::SendMessage),
+        ("editMessageText", Method::EditMessageText),
+        ("editEphemeralMessageText", Method::EditEphemeralMessageText),
         ("sendAnimation", Method::SendAnimation),
         ("sendAudio", Method::SendAudio),
         ("sendDocument", Method::SendDocument),
@@ -45,6 +55,12 @@ fn a_method_parses_from_its_name_in_any_case_of_its_ascii_letters() {
         ("sendPaidMedia", Method::SendPaidMedia),
         ("sendWidget", Method::SendWidget),
         ("sendSharedWidget", Method::SendSharedWidget),
+        ("copyMessage", Method::CopyMessage),
+        ("editMessageCaption", Method::EditMessageCaption),
+        (
+            "editEphemeralMessageCaption",
+            Method::EditEphemeralMessageCaption,
+        ),
     ] {
         for spelling in [
             name.to_owned(),
@@ -105,28 +121,44 @@ fn an_unsupported_names_error_escapes_its_control_characters() {
 fn a_text_past_4096_utf16_code_units_is_marked_as_one_telegrams_servers_may_refuse() {
     let smile = "\u{1f600}";
     let field_length = vec![(MarkKind::FieldLength, DependsOn::Backend, MarkScope::Field)];
-    for (case, text, expected) in [
-        (
-            "one code unit under the limit",
-            format!("{}a", smile.repeat(2047)),
-            vec![],
-        ),
-        ("at the limit", smile.repeat(2048), vec![]),
-        (
-            "one code unit over the limit",
-            format!("{}a", smile.repeat(2048)),
-            field_length.clone(),
-        ),
-        (
-            "at TDLib's limit of 4096 code points",
-            smile.repeat(4096),
-            field_length.clone(),
-        ),
-        // TDLib refuses this text, and a refusal leaves nothing to the servers.
-        ("past TDLib's limit", smile.repeat(4097), vec![]),
-    ] {
-        let verdict = check(&Request::new(Method::SendMessage, text.as_bytes()));
-        assert_eq!(marks(&verdict), expected, "{case}");
+    // TDLib refuses a sent text past its limit, and a refusal leaves nothing
+    // to the servers, while no length check reaches an edit's.
+    let methods = [("sendMessage", vec![])]
+        .into_iter()
+        .chain(TEXT_EDITS.map(|name| (name, field_length.clone())));
+    for (name, past_tdlibs_limit) in methods {
+        let method: Method = name.parse().expect("a method whose field is its text");
+        for (case, text, expected) in [
+            (
+                "one code unit under the limit",
+                format!("{}a", smile.repeat(2047)),
+                vec![],
+            ),
+            ("at the limit", smile.repeat(2048), vec![]),
+            (
+                "one code unit over the limit",
+                format!("{}a", smile.repeat(2048)),
+                field_length.clone(),
+            ),
+            (
+                "at TDLib's limit of 4096 code points",
+                smile.repeat(4096),
+                field_length.clone(),
+            ),
+            (
+                "past TDLib's limit",
+                smile.repeat(4097),
+                past_tdlibs_limit.clone(),
+            ),
+            (
+                "at the server's cap of 32,768 bytes",
+                "a".repeat(32_768),
+                past_tdlibs_limit.clone(),
+            ),
+        ] {
+            let verdict = check(&Request::new(method, text.as_bytes()));
+            assert_eq!(marks(&verdict), expected, "{name}: {case}");
+        }
     }
 }
 
@@ -134,8 +166,15 @@ fn a_text_past_4096_utf16_code_units_is_marked_as_one_telegrams_servers_may_refu
 fn a_caption_past_1024_utf16_code_units_is_marked_as_one_telegrams_servers_may_refuse() {
     let smile = "\u{1f600}";
     let field_length = vec![(MarkKind::FieldLength, DependsOn::Backend, MarkScope::Field)];
-    for name in MEDIA_SENDS {
-        let method: Method = name.parse().expect("a media send");
+    // TDLib refuses a media send's caption past its limit, and a refusal
+    // leaves nothing to the servers, while no length check reaches an edit's
+    // or a copy's.
+    let methods = MEDIA_SENDS
+        .map(|name| (name, vec![]))
+        .into_iter()
+        .chain(CAPTION_EDITS_AND_COPY.map(|name| (name, field_length.clone())));
+    for (name, past_tdlibs_limit) in methods {
+        let method: Method = name.parse().expect("a method whose field is its caption");
         for (case, caption, expected) in [
             (
                 "one code unit under the limit",
@@ -153,9 +192,16 @@ fn a_caption_past_1024_utf16_code_units_is_marked_as_one_telegrams_servers_may_r
                 smile.repeat(1024),
                 field_length.clone(),
             ),
-            // TDLib refuses this caption, and a refusal leaves nothing to the
-            // servers.
-            ("past TDLib's limit", smile.repeat(1025), vec![]),
+            (
+                "past TDLib's limit",
+                smile.repeat(1025),
+                past_tdlibs_limit.clone(),
+            ),
+            (
+                "at the server's cap of 32,768 bytes",
+                "a".repeat(32_768),
+                past_tdlibs_limit.clone(),
+            ),
         ] {
             let verdict = check(&Request::new(method, caption.as_bytes()));
             assert_eq!(marks(&verdict), expected, "{name}: {case}");

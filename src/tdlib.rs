@@ -9,12 +9,9 @@ pub(crate) mod formatted_date;
 pub(crate) mod input_message_text;
 pub(crate) mod link_manager;
 pub(crate) mod message_content;
-#[cfg_attr(not(test), expect(dead_code, reason = "no check copies a message yet"))]
 pub(crate) mod message_content_dup_type;
-#[cfg_attr(not(test), expect(dead_code, reason = "no check copies a message yet"))]
 pub(crate) mod message_copy_options;
 pub(crate) mod message_entity;
-#[cfg_attr(not(test), expect(dead_code, reason = "no check edits a message yet"))]
 pub(crate) mod message_query_manager;
 pub(crate) mod messages_manager;
 pub(crate) mod option_manager;

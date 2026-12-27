@@ -15,6 +15,11 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `Method::SendSharedWidget`, which check each media send's `caption` with its
   `parse_mode` and `caption_entities`.
 - Add the media sends' names to `--method`, which checks each send's `caption`.
+- Add `Method::EditMessageText`, `Method::EditEphemeralMessageText`,
+  `Method::CopyMessage`, `Method::EditMessageCaption`, and
+  `Method::EditEphemeralMessageCaption`, which check each edit's `text` or
+  `caption` and the copy's `caption`.
+- Add the edits' and the copy's names to `--method`.
 
 ## [0.3.0] - 2026-12-27
 
