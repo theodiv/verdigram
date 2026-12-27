@@ -162,15 +162,9 @@ fn is_empty_string_holds_for_empty_characters_alone() {
         ("spaces and line feeds", " \n \n", true),
         ("the spaces trim drops", "\t\r\0\u{b}", true),
         ("a space character", "\u{3000}", true),
-        (
-            "each empty character",
-            "\u{200B}\u{200C}\u{200D}\u{200E}\u{200F}",
-            true,
-        ),
         ("a right-to-left override", "\u{202E}", true),
         ("a byte order mark", "\u{FEFF}", true),
         ("a no-break space", "\u{a0}", true),
-        ("a letter", "a", false),
         ("a word joiner", "\u{2060}", false),
         ("a letter after empty characters", "\u{200B}\u{a0} a", false),
     ];

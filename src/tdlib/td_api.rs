@@ -137,7 +137,6 @@ pub(crate) struct MessageCopyOptions {
     clippy::enum_variant_names,
     reason = "each variant keeps the name of its TL constructor"
 )]
-#[cfg_attr(test, derive(Debug, PartialEq))]
 pub(crate) enum InputMessageContent {
     InputMessageText { text: Option<FormattedText> },
     InputMessageAnimation { caption: Option<FormattedText> },
