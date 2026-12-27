@@ -18,9 +18,9 @@ messages. Sending the message stays with the caller.
 
 ## Features
 
-- **The pinned server's verdict** — a check runs the field and its entities
-  through the code of a pinned telegram-bot-api and TDLib, from the server's
-  checks to the text and the entities the bot reads back.
+- **The pinned server's verdict** — a check runs the field, its parse mode, and
+  its entities through the code of a pinned telegram-bot-api and TDLib, from the
+  server's checks to the text and the entities the bot reads back.
 - **The error the bot would get** — a refused field comes with the error code
   and the description the server answers with.
 - **Marks** — a verdict marks each point that the pinned code leaves to another

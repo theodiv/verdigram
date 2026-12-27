@@ -31,7 +31,8 @@ impl Accepted {
     }
 
     /// Returns the entities the bot reads back, in the order the server writes
-    /// them.
+    /// them, without those found in the text itself, such as URLs, mentions,
+    /// and hashtags, which the bot also reads back from the sent message.
     pub fn entities(&self) -> &[Entity] {
         &self.entities
     }
