@@ -4,7 +4,11 @@ use crate::error::Error;
 use crate::pins::{BOT_API_COMMIT, BOT_API_VERSION, TDLIB_COMMIT, TDLIB_VERSION};
 use crate::runtime::{Event, Recorder};
 use crate::server::client::{
-    JsonEntity, JsonMessage, fail_query_with_error, process_send_message_query,
+    JsonEntity, JsonMessage, fail_query_with_error, process_send_animation_query,
+    process_send_audio_query, process_send_document_query, process_send_live_photo_query,
+    process_send_message_query, process_send_paid_media_query, process_send_photo_query,
+    process_send_shared_widget_query, process_send_video_query, process_send_voice_query,
+    process_send_widget_query,
 };
 use crate::server::query::Query;
 use crate::tdlib::dialog_id::DialogId;
@@ -12,11 +16,15 @@ use crate::tdlib::documents_manager::DocumentsManager;
 use crate::tdlib::message_content::get_message_content_text;
 use crate::tdlib::message_entity::{FormattedText, get_input_message_entities};
 use crate::tdlib::messages_manager::{
-    Message, get_message_object, on_update_sent_text_message, process_input_message_content,
+    Message, get_message_object, on_update_sent_text_message, parse_telegram_api_message,
+    process_input_message_content,
 };
 use crate::tdlib::option_manager::OptionManager;
 use crate::tdlib::td::Td;
-use crate::tdlib::telegram_api::{InputUser, MessageEntity};
+use crate::tdlib::td_api;
+use crate::tdlib::telegram_api::{
+    self, Document, DocumentAttribute, InputUser, MessageEntity, MessageMedia,
+};
 use crate::tdlib::user_id::UserId;
 use crate::tdlib::user_manager::UserManager;
 use crate::tdutils::status::Status;
@@ -31,7 +39,19 @@ pub const PIN: Pin = Pin {
     tdlib_commit: TDLIB_COMMIT,
 };
 
-const METHODS: [(Method, &str); 1] = [(Method::SendMessage, "sendMessage")];
+const METHODS: [(Method, &str); 11] = [
+    (Method::SendMessage, "sendMessage"),
+    (Method::SendAnimation, "sendAnimation"),
+    (Method::SendAudio, "sendAudio"),
+    (Method::SendDocument, "sendDocument"),
+    (Method::SendLivePhoto, "sendLivePhoto"),
+    (Method::SendPhoto, "sendPhoto"),
+    (Method::SendVideo, "sendVideo"),
+    (Method::SendVoice, "sendVoice"),
+    (Method::SendPaidMedia, "sendPaidMedia"),
+    (Method::SendWidget, "sendWidget"),
+    (Method::SendSharedWidget, "sendSharedWidget"),
+];
 
 const ENTITY_KINDS: [EntityKind; 13] = [
     EntityKind::Bold,
@@ -49,16 +69,20 @@ const ENTITY_KINDS: [EntityKind; 13] = [
     EntityKind::DateTime,
 ];
 
-/// The longest `text` the Bot API's documentation lets `sendMessage` send, in
-/// the UTF-16 code units Telegram's servers count.
+/// The Bot API's documented limit of `sendMessage`'s `text`, in UTF-16 code
+/// units.
 const TEXT_LENGTH_MAX: usize = 4096;
+
+/// The Bot API's documented limit of a media send's `caption`, in UTF-16 code
+/// units.
+const CAPTION_LENGTH_MAX: usize = 1024;
 
 // Any user's private chat would do, since the chat changes no verdict.
 const CHAT_USER_ID: i64 = 1_234_567_890;
 
-// Any other valid ID would do for the bot, since no verdict depends on its
-// value, and a login always leaves a valid one
-// (td/telegram/AuthManager.cpp, AuthManager::on_get_authorization()).
+// Any other valid ID would do, since no verdict depends on its value, and a
+// login always leaves a valid one (td/telegram/AuthManager.cpp,
+// AuthManager::on_get_authorization()).
 const BOT_USER_ID: i64 = 987_654_321;
 
 /// The releases and the commits of the Bot API server and of the TDLib it runs.
@@ -94,6 +118,26 @@ pub struct Pin {
 pub enum Method {
     /// `sendMessage`, whose field is its `text`.
     SendMessage,
+    /// `sendAnimation`, whose field is its `caption`.
+    SendAnimation,
+    /// `sendAudio`, whose field is its `caption`.
+    SendAudio,
+    /// `sendDocument`, whose field is its `caption`.
+    SendDocument,
+    /// `sendLivePhoto`, whose field is its `caption`.
+    SendLivePhoto,
+    /// `sendPhoto`, whose field is its `caption`.
+    SendPhoto,
+    /// `sendVideo`, whose field is its `caption`.
+    SendVideo,
+    /// `sendVoice`, whose field is its `caption`.
+    SendVoice,
+    /// `sendPaidMedia`, whose field is its `caption`.
+    SendPaidMedia,
+    /// `sendWidget`, whose field is its `caption`.
+    SendWidget,
+    /// `sendSharedWidget`, whose field is its `caption`.
+    SendSharedWidget,
 }
 
 impl FromStr for Method {
@@ -131,14 +175,14 @@ impl<'a> Request<'a> {
         }
     }
 
-    /// Returns the request with the field's parse mode, the parameter beside
-    /// the field that names its markup, such as `parse_mode` beside
-    /// `sendMessage`'s `text`.
+    /// Returns the request with the field's `parse_mode`, which names its
+    /// markup.
     ///
     /// The server reads the markup of `HTML`, `MarkdownV2`, and `Markdown`, and
     /// ignores the request's entities. An empty parse mode, or `none`, leaves the
     /// field as it is, and the server refuses any other. It matches each name in
-    /// any case of its ASCII letters.
+    /// any case of its ASCII letters, and ignores an empty caption's parse mode,
+    /// reading the caption's entities.
     ///
     /// # Examples
     ///
@@ -192,24 +236,117 @@ impl<'a> Request<'a> {
     }
 }
 
-fn send_message(field: &[u8], parse_mode: &[u8], entities: &[u8]) -> Verdict {
+type Handler = fn(&Query<'_>, &mut Recorder) -> Result<td_api::InputMessageContent, Status>;
+
+struct SendPath {
+    field_name: &'static [u8],
+    entities_name: &'static [u8],
+    handler: Handler,
+    length_max: usize,
+    /// The media Telegram's servers return with the sent message, none for a
+    /// text.
+    media: Option<MessageMedia>,
+}
+
+impl SendPath {
+    fn text(handler: Handler) -> Self {
+        Self {
+            field_name: b"text",
+            entities_name: b"entities",
+            handler,
+            length_max: TEXT_LENGTH_MAX,
+            media: None,
+        }
+    }
+
+    fn caption(handler: Handler, media: MessageMedia) -> Self {
+        Self {
+            field_name: b"caption",
+            entities_name: b"caption_entities",
+            handler,
+            length_max: CAPTION_LENGTH_MAX,
+            media: Some(media),
+        }
+    }
+}
+
+fn path(method: Method) -> SendPath {
+    // Telegram's servers return a media send's message with media of the kind
+    // its content takes, a document's kind read from its attributes
+    // (td/telegram/DocumentsManager.cpp, DocumentsManager::on_get_document()).
+    match method {
+        Method::SendMessage => SendPath::text(process_send_message_query),
+        Method::SendAnimation => SendPath::caption(
+            process_send_animation_query,
+            document(vec![
+                DocumentAttribute::DocumentAttributeAnimated,
+                DocumentAttribute::DocumentAttributeVideo,
+            ]),
+        ),
+        Method::SendAudio => SendPath::caption(
+            process_send_audio_query,
+            document(vec![DocumentAttribute::DocumentAttributeAudio {
+                voice: false,
+            }]),
+        ),
+        Method::SendDocument => {
+            SendPath::caption(process_send_document_query, document(Vec::new()))
+        }
+        Method::SendLivePhoto => SendPath::caption(
+            process_send_live_photo_query,
+            MessageMedia::MessageMediaPhoto,
+        ),
+        Method::SendPhoto => {
+            SendPath::caption(process_send_photo_query, MessageMedia::MessageMediaPhoto)
+        }
+        Method::SendVideo => SendPath::caption(
+            process_send_video_query,
+            document(vec![DocumentAttribute::DocumentAttributeVideo]),
+        ),
+        Method::SendVoice => SendPath::caption(
+            process_send_voice_query,
+            document(vec![DocumentAttribute::DocumentAttributeAudio {
+                voice: true,
+            }]),
+        ),
+        Method::SendPaidMedia => SendPath::caption(
+            process_send_paid_media_query,
+            MessageMedia::MessageMediaPaidMedia,
+        ),
+        Method::SendWidget => {
+            SendPath::caption(process_send_widget_query, MessageMedia::MessageMediaWidget)
+        }
+        Method::SendSharedWidget => SendPath::caption(
+            process_send_shared_widget_query,
+            MessageMedia::MessageMediaWidget,
+        ),
+    }
+}
+
+fn document(attributes: Vec<DocumentAttribute>) -> MessageMedia {
+    MessageMedia::MessageMediaDocument {
+        document: Document::Document { attributes },
+    }
+}
+
+fn send(path: SendPath, request: &Request<'_>) -> Verdict {
     let query = Query {
         args: vec![
-            (b"text".as_slice(), field),
-            (b"parse_mode".as_slice(), parse_mode),
-            (b"entities".as_slice(), entities),
+            (path.field_name, request.field),
+            (b"parse_mode".as_slice(), request.parse_mode),
+            (path.entities_name, request.entities),
         ],
     };
 
     // The handler's error leaves through the server's dispatch
     // (telegram-bot-api/Client.cpp, Client::on_cmd()).
     let mut recorder = Recorder::default();
-    let input_message_content = match process_send_message_query(&query, &mut recorder) {
+    let input_message_content = match (path.handler)(&query, &mut recorder) {
         Ok(input_message_content) => input_message_content,
         // No refusal here depends on the build: a parse mode drops a link that
         // fails its check rather than refusing the text
         // (td/telegram/MessageEntity.cpp, parse_markdown(), parse_markdown_v2(),
-        // parse_html()), and no order of tied entities changes a refusal.
+        // parse_html()).
         Err(status) => return refused(&status, Vec::new()),
     };
 
@@ -234,23 +371,40 @@ fn send_message(field: &[u8], parse_mode: &[u8], entities: &[u8]) -> Verdict {
         }
     };
 
-    // The send query encodes the text's entities as Telegram's servers take
-    // them (td/telegram/MessagesManager.cpp, SendMessageQuery::send()), an
-    // empty text where the content holds none (td/telegram/MessagesManager.cpp,
+    // The send query encodes the field's entities
+    // (td/telegram/MessagesManager.cpp, SendMessageQuery::send(),
+    // SendMediaQuery::send()), an empty text where the content holds none
+    // (td/telegram/MessagesManager.cpp,
     // MessagesManager::on_text_message_ready_to_send()).
     let empty_text = FormattedText::default();
     let text = get_message_content_text(&content.content).unwrap_or(&empty_text);
     let sent = get_input_message_entities(&td.user_manager, &text.entities, &mut recorder);
-    let mut marks = text_marks(&text.text);
+    let mut marks = length_marks(&text.text, path.length_max);
     marks.extend(entity_marks(&sent));
     let entities = echo(&td, sent);
 
     // TDLib reads the sent message back, and the server writes it as the bot
     // gets it (telegram-bot-api/Client.cpp, Client::on_message_send_succeeded()).
-    // Telegram's servers answer a text with a link preview at most, which keeps
-    // the text (td/telegram/MessageContent.cpp, get_message_content()).
-    let mut m = Message::new(content.content);
-    on_update_sent_text_message(&td, &mut m, None, entities, &mut recorder);
+    let m = match path.media {
+        // Telegram's servers answer a text with a link preview at most, which
+        // keeps the text (td/telegram/MessageContent.cpp, get_message_content()).
+        None => {
+            let mut m = Message::new(content.content);
+            on_update_sent_text_message(&td, &mut m, None, entities, &mut recorder);
+            m
+        }
+        // They answer a media send with its message whole
+        // (td/telegram/MessagesManager.cpp,
+        // MessagesManager::parse_telegram_api_message()).
+        Some(media) => {
+            let message = telegram_api::Message::Message {
+                message: text.text.clone(),
+                media: Some(media),
+                entities,
+            };
+            Message::new(parse_telegram_api_message(&td, message, &mut recorder).content)
+        }
+    };
     marks.extend(build_marks(&recorder));
     let message = get_message_object(&td, &m);
     let (text, json_entities) = JsonMessage { message: &message }.store();
@@ -269,7 +423,8 @@ fn send_message(field: &[u8], parse_mode: &[u8], entities: &[u8]) -> Verdict {
 fn entity(json_entity: JsonEntity) -> Option<Entity> {
     // The read-back skips each entity TDLib finds, so the server writes only
     // the kinds a bot sets (td/telegram/MessagesManager.cpp,
-    // MessagesManager::on_update_sent_text_message()).
+    // MessagesManager::on_update_sent_text_message(),
+    // MessagesManager::parse_telegram_api_message()).
     let kind = ENTITY_KINDS
         .into_iter()
         .find(|kind| kind.as_str().as_bytes() == json_entity.r#type)?;
@@ -290,7 +445,6 @@ fn entity(json_entity: JsonEntity) -> Option<Entity> {
     })
 }
 
-/// Returns TDLib as the server runs it.
 fn td() -> Td {
     Td {
         documents_manager: DocumentsManager,
@@ -301,11 +455,11 @@ fn td() -> Td {
     }
 }
 
-fn text_marks(text: &[u8]) -> Vec<Mark> {
-    // TDLib's own check counts code points, so a text it sends may pass the
+fn length_marks(text: &[u8], length_max: usize) -> Vec<Mark> {
+    // TDLib's own check counts code points, so a field it sends may pass the
     // limit in UTF-16 code units (td/telegram/MessageContent.cpp,
-    // create_input_message_content()).
-    if utf8_utf16_length(text) > TEXT_LENGTH_MAX {
+    // create_input_message_content(), get_input_message_content()).
+    if utf8_utf16_length(text) > length_max {
         vec![Mark::new(MarkKind::FieldLength, MarkScope::Field)]
     } else {
         Vec::new()
@@ -343,9 +497,8 @@ fn survival_is_decided_by_telegram(entity: &MessageEntity) -> bool {
     )
 }
 
-/// Returns the entities Telegram's servers send back with a message, which are
-/// those the encoding sent them, a mention of a user in the form a message
-/// holds.
+/// Returns the entities Telegram's servers send back: those the encoding sent,
+/// a mention of a user in the form a message holds.
 fn echo(td: &Td, entities: Vec<MessageEntity>) -> Vec<MessageEntity> {
     entities
         .into_iter()
@@ -367,7 +520,6 @@ fn echo(td: &Td, entities: Vec<MessageEntity>) -> Vec<MessageEntity> {
         .collect()
 }
 
-/// Returns the refusal the server answers a failure with.
 fn refused(status: &Status, marks: Vec<Mark>) -> Verdict {
     let error = fail_query_with_error(status.code(), status.message(), &[]);
     // Each description the pinned code gives is UTF-8, so nothing is replaced.
@@ -399,14 +551,49 @@ fn refused(status: &Status, marks: Vec<Mark>) -> Verdict {
 /// ```
 #[must_use]
 pub fn check(request: &Request<'_>) -> Verdict {
-    match request.method {
-        Method::SendMessage => send_message(request.field, request.parse_mode, request.entities),
-    }
+    send(path(request.method), request)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::mem::discriminant;
+
     use super::*;
+
+    use crate::tdlib::message_content::get_message_content;
+
+    #[test]
+    fn the_media_returned_with_each_media_send_reads_back_as_the_kind_its_content_takes() {
+        let td = td();
+        let dialog_id = DialogId::from(UserId::new(CHAT_USER_ID));
+        for (method, name) in METHODS {
+            let path = path(method);
+            if path.media.is_none() {
+                continue;
+            }
+            let query = Query {
+                args: vec![(path.field_name, b"a".as_slice())],
+            };
+            let mut recorder = Recorder::default();
+            let input_message_content = (path.handler)(&query, &mut recorder).expect(name);
+            let sent = process_input_message_content(
+                &td,
+                dialog_id,
+                Some(input_message_content),
+                &mut recorder,
+            )
+            .expect(name)
+            .content;
+
+            let read_back = get_message_content(&td, FormattedText::default(), path.media);
+
+            assert_eq!(
+                discriminant(&read_back),
+                discriminant(&sent),
+                "{name} reads back as {read_back:?}, but sends {sent:?}"
+            );
+        }
+    }
 
     #[test]
     fn echo_sends_back_a_mention_in_the_form_a_message_holds() {

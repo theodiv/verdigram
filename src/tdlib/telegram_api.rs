@@ -15,7 +15,6 @@ pub(crate) enum InputUser {
 
 // Ported from td/generate/scheme/telegram_api.tl, Message, with message alone,
 // without its fields but message, media, and entities.
-#[cfg_attr(not(test), expect(dead_code, reason = "no check's echo builds it"))]
 pub(crate) enum Message {
     Message {
         message: Vec<u8>,
@@ -32,20 +31,15 @@ pub(crate) enum Message {
     reason = "each variant keeps the name of its TL constructor"
 )]
 pub(crate) enum MessageMedia {
-    #[cfg_attr(not(test), expect(dead_code, reason = "no check's echo builds it"))]
     MessageMediaPhoto,
-    #[cfg_attr(not(test), expect(dead_code, reason = "no check's echo builds it"))]
     MessageMediaDocument { document: Document },
-    #[cfg_attr(not(test), expect(dead_code, reason = "no check's echo builds it"))]
     MessageMediaPaidMedia,
-    #[cfg_attr(not(test), expect(dead_code, reason = "no check's echo builds it"))]
     MessageMediaWidget,
 }
 
 // Ported from td/generate/scheme/telegram_api.tl, Document, with document
 // alone, without its fields but attributes.
 pub(crate) enum Document {
-    #[cfg_attr(not(test), expect(dead_code, reason = "no check's echo builds it"))]
     Document { attributes: Vec<DocumentAttribute> },
 }
 
@@ -57,11 +51,8 @@ pub(crate) enum Document {
     reason = "each variant keeps the name of its TL constructor"
 )]
 pub(crate) enum DocumentAttribute {
-    #[cfg_attr(not(test), expect(dead_code, reason = "no check's echo builds it"))]
     DocumentAttributeAnimated,
-    #[cfg_attr(not(test), expect(dead_code, reason = "no check's echo builds it"))]
     DocumentAttributeVideo,
-    #[cfg_attr(not(test), expect(dead_code, reason = "no check's echo builds it"))]
     DocumentAttributeAudio { voice: bool },
 }
 

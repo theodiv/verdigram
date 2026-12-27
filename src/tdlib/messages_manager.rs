@@ -22,10 +22,6 @@ use crate::tdutils::status::{Result, Status};
 
 // Ported from td/telegram/MessagesManager.h, MessagesManager::MessageInfo, with
 // its content alone.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no check reads a message back through it")
-)]
 pub(crate) struct MessageInfo {
     pub(crate) content: MessageContent,
 }
@@ -87,10 +83,6 @@ fn need_skip_bot_commands() -> bool {
 // Ported from td/telegram/MessagesManager.cpp,
 // MessagesManager::parse_telegram_api_message(), for a bot, a message's
 // content.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no check reads a message back through it")
-)]
 pub(crate) fn parse_telegram_api_message(
     td: &Td,
     message_ptr: telegram_api::Message,
@@ -213,8 +205,7 @@ pub(crate) fn process_input_message_content(
     input_message_content: Option<td_api::InputMessageContent>,
     recorder: &mut Recorder,
 ) -> Result<InputMessageContent> {
-    // Upstream reads is_premium here, which only stickers read, and then checks
-    // the chat's permissions, which a check takes as granted.
+    // Upstream reads is_premium here, which only stickers read.
     get_input_message_content(dialog_id, input_message_content, td, recorder)
 }
 

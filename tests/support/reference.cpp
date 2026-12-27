@@ -12,7 +12,10 @@
 #include "td/telegram/DialogId.h"
 #include "td/telegram/Global.h"
 #include "td/telegram/MessageContent.h"
+#include "td/telegram/MessageContentDupType.h"
+#include "td/telegram/MessageCopyOptions.h"
 #include "td/telegram/MessageEntity.h"
+#include "td/telegram/MessagesManager.h"
 #include "td/telegram/net/NetQueryStats.h"
 #include "td/telegram/OptionManager.h"
 #include "td/telegram/Td.h"
@@ -25,7 +28,9 @@
 #include "td/actor/actor.h"
 #include "td/actor/ConcurrentScheduler.h"
 
+#include "td/utils/buffer.h"
 #include "td/utils/common.h"
+#include "td/utils/Gzip.h"
 #include "td/utils/JsonBuilder.h"
 #include "td/utils/logging.h"
 #include "td/utils/misc.h"
@@ -47,8 +52,8 @@ namespace reference {
 namespace td_api = td::td_api;
 namespace telegram_api = td::telegram_api;
 using telegram_bot_api::Client;
-using telegram_bot_api::PromisedQueryPtr;
 using telegram_bot_api::PromiseDeleter;
+using telegram_bot_api::PromisedQueryPtr;
 using telegram_bot_api::Query;
 
 // The names in an explicit instantiation escape access checks
@@ -62,11 +67,27 @@ struct Steal {
   }
 };
 
+// A member whose type names a private type, such as MessagesManager's
+// MessageInfo, escapes the same way: the friend's return type is deduced, so
+// nothing outside the instantiation names the type.
+template <class Tag, class Type, Type Member>
+struct StealDeduced {
+  friend auto get_deduced(Tag) {
+    return Member;
+  }
+};
+
 struct GetInputMessageText {
   using type = td::Result<td_api::object_ptr<td_api::inputMessageText>> (*)(const Query *);
   friend type get(GetInputMessageText);
 };
 template struct Steal<GetInputMessageText, &Client::get_input_message_text>;
+
+struct GetCaption {
+  using type = td::Result<td_api::object_ptr<td_api::formattedText>> (*)(const Query *);
+  friend type get(GetCaption);
+};
+template struct Steal<GetCaption, &Client::get_caption>;
 
 // The overload Client::on_cmd reports a handler's Status with.
 struct FailQueryWithError {
@@ -82,14 +103,33 @@ struct FailQueryWithTdError {
 };
 template struct Steal<FailQueryWithTdError, &Client::fail_query_with_error>;
 
-// A bot's login needs Telegram's servers, so the driver sets the flag the
-// login would, and TDLib's own ID (td/telegram/UserManager.cpp,
+struct ParseTelegramApiMessage {
+  friend auto get_deduced(ParseTelegramApiMessage);
+};
+template struct StealDeduced<ParseTelegramApiMessage,
+                             decltype(&td::MessagesManager::parse_telegram_api_message),
+                             &td::MessagesManager::parse_telegram_api_message>;
+
+// A bot's login needs Telegram's servers, so the driver sets what the login
+// would: the bot's flag, the authorization state, without which TDLib drops a
+// received message's media (td/telegram/MessageContent.cpp,
+// get_message_content()), and TDLib's own ID (td/telegram/UserManager.cpp,
 // UserManager::on_get_user()).
 struct AuthManagerIsBot {
   using type = bool td::AuthManager::*;
   friend type get(AuthManagerIsBot);
 };
 template struct Steal<AuthManagerIsBot, &td::AuthManager::is_bot_>;
+struct AuthManagerState {
+  friend auto get_deduced(AuthManagerState);
+};
+template struct StealDeduced<AuthManagerState, decltype(&td::AuthManager::state_),
+                             &td::AuthManager::state_>;
+struct AuthManagerStateOk {
+  friend auto get_deduced(AuthManagerStateOk);
+};
+template struct StealDeduced<AuthManagerStateOk, td::AuthManager::State,
+                             td::AuthManager::State::Ok>;
 struct UserManagerSetMyId {
   using type = void (td::UserManager::*)(td::UserId);
   friend type get(UserManagerSetMyId);
@@ -97,9 +137,8 @@ struct UserManagerSetMyId {
 template struct Steal<UserManagerSetMyId, &td::UserManager::set_my_id>;
 
 // A private nested type escapes the same way, named only as a template
-// argument: the friend writes the entities with the server's own writer, as
-// it writes a sent text's (telegram-bot-api/Client.cpp,
-// Client::JsonMessage::store()).
+// argument: the friend writes the entities with the server's own writer
+// (telegram-bot-api/Client.cpp, Client::JsonMessage::store()).
 template <class Tag, class Entities>
 struct StealEntitiesWriter {
   friend void write_entities(Tag, td::JsonObjectScope &object,
@@ -113,7 +152,7 @@ struct WriteEntities {
 };
 template struct StealEntitiesWriter<WriteEntities, Client::JsonVectorEntities>;
 
-// A private chat with a user, the target every request is sent to.
+// The private chat every request is sent to.
 constexpr td::int64 CHAT_USER_ID = 1234567890;
 
 // The bot's own ID, as in Verdigram's check.
@@ -121,13 +160,47 @@ constexpr td::int64 BOT_USER_ID = 987654321;
 
 // The options the server sets to true before its parameters
 // (telegram-bot-api/Client.cpp, Client::on_update_authorization_state()).
-const char *const SERVER_OPTIONS[] = {
-    "disable_network_statistics",    "disable_time_adjustment_protection",
-    "ignore_file_names",             "ignore_inline_thumbnails",
-    "reuse_uploaded_photos_by_hash", "store_all_files_in_files_directory",
-    "use_storage_optimizer"};
+const char *const SERVER_OPTIONS[] = {"disable_network_statistics",
+                                      "disable_time_adjustment_protection",
+                                      "ignore_file_names",
+                                      "ignore_inline_thumbnails",
+                                      "reuse_uploaded_photos_by_hash",
+                                      "store_all_files_in_files_directory",
+                                      "use_storage_optimizer"};
 
 constexpr std::uint64_t SET_PARAMETERS_ID = 1;
+
+// A file each media send names by its URL, which TDLib registers without a
+// download (td/telegram/files/FileManager.cpp,
+// FileManager::from_persistent_id()).
+const char *const FILE_URL = "https://example.com/file.jpg";
+const char *const LIVE_PHOTO_URL = "https://example.com/live.mp4";
+
+enum class Media {
+  Animation,
+  Audio,
+  Document,
+  LivePhoto,
+  Photo,
+  Video,
+  Voice,
+  PaidMedia,
+  Widget,
+  SharedWidget
+};
+
+struct MediaSend {
+  const char *method;
+  Media media;
+};
+
+// Each media send under the name the server looks it up by.
+const MediaSend MEDIA_SENDS[] = {
+    {"sendanimation", Media::Animation}, {"sendaudio", Media::Audio},
+    {"senddocument", Media::Document},   {"sendlivephoto", Media::LivePhoto},
+    {"sendphoto", Media::Photo},         {"sendvideo", Media::Video},
+    {"sendvoice", Media::Voice},         {"sendpaidmedia", Media::PaidMedia},
+    {"sendwidget", Media::Widget},       {"sendsharedwidget", Media::SharedWidget}};
 
 [[noreturn]] void fail(std::size_t request, const char *message) {
   std::fprintf(stderr, "reference: request %zu %s\n", request, message);
@@ -161,16 +234,18 @@ class Callback final : public td::TdCallback {
   TdState *state_;
 };
 
-// The query the server builds once its HTTP layer has decoded the request.
-PromisedQueryPtr make_query(td::Slice method, td::Slice field, td::Slice parse_mode,
-                            td::Slice entities, td::unique_ptr<Query> &answered) {
+// The query the server builds once its HTTP layer has decoded the request,
+// the field and its entities under the names its method reads them by.
+PromisedQueryPtr make_query(td::Slice method, td::Slice field_name, td::Slice entities_name,
+                            td::Slice field, td::Slice parse_mode, td::Slice entities,
+                            td::unique_ptr<Query> &answered) {
   td::vector<td::BufferSlice> container;
   container.emplace_back(method);
-  container.emplace_back(td::Slice("text"));
+  container.emplace_back(field_name);
   container.emplace_back(field);
   container.emplace_back(td::Slice("parse_mode"));
   container.emplace_back(parse_mode);
-  container.emplace_back(td::Slice("entities"));
+  container.emplace_back(entities_name);
   container.emplace_back(entities);
   auto method_slice = container[0].as_mutable_slice();
   td::vector<std::pair<td::MutableSlice, td::MutableSlice>> args;
@@ -182,10 +257,10 @@ PromisedQueryPtr make_query(td::Slice method, td::Slice field, td::Slice parse_m
       answered = r_query.move_as_ok();
     }
   });
-  auto query = td::make_unique<Query>(
-      std::move(container), td::Slice(), false, method_slice, std::move(args),
-      td::vector<std::pair<td::MutableSlice, td::MutableSlice>>(), td::vector<td::HttpFile>(),
-      nullptr, td::IPAddress(), false);
+  auto query = td::make_unique<Query>(std::move(container), td::Slice(), false, method_slice,
+                                      std::move(args),
+                                      td::vector<std::pair<td::MutableSlice, td::MutableSlice>>(),
+                                      td::vector<td::HttpFile>(), nullptr, td::IPAddress(), false);
   return PromisedQueryPtr(query.release(), PromiseDeleter(std::move(promise)));
 }
 
@@ -196,7 +271,24 @@ td::string refused(td::unique_ptr<Query> &answered) {
   return line;
 }
 
-td::string accepted(const td_api::formattedText &text) {
+// TDLib passes its error on as its object (td/telegram/Td.cpp,
+// Td::send_error()), which the server's callback reports.
+td::string refused_by_td(PromisedQueryPtr query, td::Status status,
+                         td::unique_ptr<Query> &answered) {
+  get(FailQueryWithTdError())(
+      std::move(query), td_api::make_object<td_api::error>(status.code(), status.message().str()),
+      td::CSlice());
+  return refused(answered);
+}
+
+td::string accepted(std::size_t request, const td_api::formattedText &text) {
+  for (auto &entity : text.entities_) {
+    // The server writes a text mention with the user it knows, which a
+    // later reference gives.
+    if (entity->type_->get_id() == td_api::textEntityTypeMentionName::ID) {
+      fail(request, "reads back a text mention, which the reference does not cover yet");
+    }
+  }
   return td::json_encode<td::string>(td::json_object([&text](auto &object) {
     object("ok", td::JsonTrue());
     object("text", text.text_);
@@ -217,15 +309,222 @@ td::vector<td::tl_object_ptr<telegram_api::MessageEntity>> echo(
         user_id = static_cast<const telegram_api::inputUser *>(input->user_id_.get())->user_id_;
       }
       entity = td::make_tl_object<telegram_api::messageEntityMentionName>(input->offset_,
-                                                                           input->length_, user_id);
+                                                                          input->length_, user_id);
     }
   }
   return std::move(entities);
 }
 
-td::string check_in_td(std::size_t request, td::Td *td, PromisedQueryPtr query,
-                       td_api::object_ptr<td_api::inputMessageText> input_message_text,
-                       td::unique_ptr<Query> &answered) {
+// The content each media send's handler builds around its caption, each other
+// argument valid (telegram-bot-api/Client.cpp,
+//     Client::process_send_animation_query(),
+//     Client::process_send_audio_query(),
+//     Client::process_send_document_query(),
+//     Client::process_send_live_photo_query(),
+//     Client::process_send_photo_query(),
+//     Client::process_send_video_query(),
+//     Client::process_send_voice_query(),
+//     Client::process_send_paid_media_query(),
+//     Client::process_send_widget_query(),
+//     Client::process_send_shared_widget_query()).
+td_api::object_ptr<td_api::InputMessageContent> make_input_content(
+    Media media, td_api::object_ptr<td_api::formattedText> caption) {
+  auto file = [] {
+    return td_api::make_object<td_api::inputFileRemote>(FILE_URL);
+  };
+  switch (media) {
+    case Media::Animation:
+      return td_api::make_object<td_api::inputMessageAnimation>(
+          td_api::make_object<td_api::inputAnimation>(file(), nullptr, td::vector<td::int32>(), 0,
+                                                      0, 0),
+          std::move(caption), false, false);
+    case Media::Audio:
+      return td_api::make_object<td_api::inputMessageAudio>(
+          td_api::make_object<td_api::inputAudio>(file(), nullptr, 0, td::string(), td::string()),
+          std::move(caption));
+    case Media::Document:
+      return td_api::make_object<td_api::inputMessageDocument>(
+          td_api::make_object<td_api::inputDocument>(file(), nullptr, false), std::move(caption));
+    case Media::LivePhoto:
+      return td_api::make_object<td_api::inputMessagePhoto>(
+          td_api::make_object<td_api::inputPhoto>(
+              file(), nullptr, td_api::make_object<td_api::inputFileRemote>(LIVE_PHOTO_URL),
+              td::vector<td::int32>(), 0, 0),
+          std::move(caption), false, nullptr, false);
+    case Media::Photo:
+      return td_api::make_object<td_api::inputMessagePhoto>(
+          td_api::make_object<td_api::inputPhoto>(file(), nullptr, nullptr, td::vector<td::int32>(),
+                                                  0, 0),
+          std::move(caption), false, nullptr, false);
+    case Media::Video:
+      return td_api::make_object<td_api::inputMessageVideo>(
+          td_api::make_object<td_api::inputVideo>(file(), nullptr, nullptr, 0,
+                                                  td::vector<td::int32>(), 0, 0, 0, false),
+          std::move(caption), false, nullptr, false);
+    case Media::Voice:
+      return td_api::make_object<td_api::inputMessageVoiceNote>(
+          td_api::make_object<td_api::inputVoiceNote>(file(), 0, td::string()), std::move(caption),
+          nullptr);
+    case Media::PaidMedia: {
+      td::vector<td_api::object_ptr<td_api::inputPaidMedia>> paid_media;
+      paid_media.push_back(td_api::make_object<td_api::inputPaidMedia>(
+          td_api::make_object<td_api::inputPaidMediaTypePhoto>(nullptr), file(), nullptr,
+          td::vector<td::int32>(), 0, 0));
+      return td_api::make_object<td_api::inputMessagePaidMedia>(
+          1, std::move(paid_media), std::move(caption), false, td::string());
+    }
+    case Media::Widget:
+      return td_api::make_object<td_api::inputMessageWidget>(
+          100, 100, "<p>widget</p>", td::string(), td::string(), std::move(caption), false, false,
+          false);
+    case Media::SharedWidget:
+      return td_api::make_object<td_api::inputMessageSharedWidget>(7, td::string(),
+                                                                   std::move(caption), false);
+  }
+  UNREACHABLE();
+  return nullptr;
+}
+
+telegram_api::object_ptr<telegram_api::Photo> make_photo(td::int64 id) {
+  auto photo = telegram_api::make_object<telegram_api::photo>();
+  photo->id_ = id;
+  photo->access_hash_ = 1;
+  photo->file_reference_ = td::BufferSlice(td::Slice("ref"));
+  photo->date_ = 1700000000;
+  photo->sizes_.push_back(telegram_api::make_object<telegram_api::photoSize>("x", 800, 600, 50000));
+  photo->dc_id_ = 2;
+  return std::move(photo);
+}
+
+telegram_api::object_ptr<telegram_api::Document> make_document(
+    td::int64 id, td::string mime_type,
+    td::vector<telegram_api::object_ptr<telegram_api::DocumentAttribute>> attributes) {
+  auto document = telegram_api::make_object<telegram_api::document>();
+  document->id_ = id;
+  document->access_hash_ = 1;
+  document->file_reference_ = td::BufferSlice(td::Slice("ref"));
+  document->date_ = 1700000000;
+  document->mime_type_ = std::move(mime_type);
+  document->size_ = 100000;
+  document->dc_id_ = 2;
+  document->attributes_ = std::move(attributes);
+  return std::move(document);
+}
+
+telegram_api::object_ptr<telegram_api::DocumentAttribute> video_attribute() {
+  auto video = telegram_api::make_object<telegram_api::documentAttributeVideo>();
+  video->duration_ = 1.0;
+  video->w_ = 100;
+  video->h_ = 100;
+  return std::move(video);
+}
+
+telegram_api::object_ptr<telegram_api::DocumentAttribute> audio_attribute(bool voice) {
+  auto audio = telegram_api::make_object<telegram_api::documentAttributeAudio>();
+  audio->voice_ = voice;
+  audio->duration_ = 1;
+  return std::move(audio);
+}
+
+telegram_api::object_ptr<telegram_api::MessageMedia> make_media_document(
+    td::int64 id, td::string mime_type,
+    td::vector<telegram_api::object_ptr<telegram_api::DocumentAttribute>> attributes, bool video,
+    bool voice) {
+  auto media = telegram_api::make_object<telegram_api::messageMediaDocument>();
+  media->document_ = make_document(id, std::move(mime_type), std::move(attributes));
+  media->video_ = video;
+  media->voice_ = voice;
+  return std::move(media);
+}
+
+telegram_api::object_ptr<telegram_api::MessageMedia> make_media_photo(td::int64 id) {
+  auto media = telegram_api::make_object<telegram_api::messageMediaPhoto>();
+  media->photo_ = make_photo(id);
+  return std::move(media);
+}
+
+// The media Telegram's servers return with each media send's message, of the
+// kind the send's content takes.
+telegram_api::object_ptr<telegram_api::MessageMedia> make_media(Media media) {
+  td::vector<telegram_api::object_ptr<telegram_api::DocumentAttribute>> attributes;
+  switch (media) {
+    case Media::Animation:
+      attributes.push_back(telegram_api::make_object<telegram_api::documentAttributeAnimated>());
+      attributes.push_back(video_attribute());
+      return make_media_document(5004, "video/mp4", std::move(attributes), false, false);
+    case Media::Audio:
+      attributes.push_back(audio_attribute(false));
+      return make_media_document(5005, "audio/mpeg", std::move(attributes), false, false);
+    case Media::Document:
+      attributes.push_back(
+          telegram_api::make_object<telegram_api::documentAttributeFilename>("file.txt"));
+      return make_media_document(5006, "text/plain", std::move(attributes), false, false);
+    case Media::LivePhoto: {
+      auto photo = telegram_api::make_object<telegram_api::messageMediaPhoto>();
+      photo->photo_ = make_photo(5002);
+      photo->live_photo_ = true;
+      attributes.push_back(video_attribute());
+      photo->video_ = make_document(5003, "video/mp4", std::move(attributes));
+      return std::move(photo);
+    }
+    case Media::Photo:
+      return make_media_photo(5001);
+    case Media::Video:
+      attributes.push_back(video_attribute());
+      return make_media_document(5007, "video/mp4", std::move(attributes), true, false);
+    case Media::Voice:
+      attributes.push_back(audio_attribute(true));
+      return make_media_document(5008, "audio/ogg", std::move(attributes), false, true);
+    case Media::PaidMedia: {
+      td::vector<telegram_api::object_ptr<telegram_api::MessageExtendedMedia>> extended_media;
+      extended_media.push_back(
+          telegram_api::make_object<telegram_api::messageExtendedMedia>(make_media_photo(5001)));
+      return telegram_api::make_object<telegram_api::messageMediaPaidMedia>(
+          1, std::move(extended_media));
+    }
+    case Media::Widget:
+    case Media::SharedWidget: {
+      auto widget = telegram_api::make_object<telegram_api::messageMediaWidget>();
+      widget->width_ = 100;
+      widget->height_ = 100;
+      widget->payload_ = td::gzencode(td::Slice("<p>widget</p>"), 0.9);
+      if (media == Media::SharedWidget) {
+        widget->flags_ |= telegram_api::messageMediaWidget::WIDGET_ID_MASK;
+        widget->widget_id_ = 7;
+      }
+      return std::move(widget);
+    }
+  }
+  UNREACHABLE();
+  return nullptr;
+}
+
+const td_api::formattedText *caption_of(const td_api::MessageContent *object) {
+  switch (object->get_id()) {
+    case td_api::messageAnimation::ID:
+      return static_cast<const td_api::messageAnimation *>(object)->caption_.get();
+    case td_api::messageAudio::ID:
+      return static_cast<const td_api::messageAudio *>(object)->caption_.get();
+    case td_api::messageDocument::ID:
+      return static_cast<const td_api::messageDocument *>(object)->caption_.get();
+    case td_api::messagePaidMedia::ID:
+      return static_cast<const td_api::messagePaidMedia *>(object)->caption_.get();
+    case td_api::messagePhoto::ID:
+      return static_cast<const td_api::messagePhoto *>(object)->caption_.get();
+    case td_api::messageVideo::ID:
+      return static_cast<const td_api::messageVideo *>(object)->caption_.get();
+    case td_api::messageVoiceNote::ID:
+      return static_cast<const td_api::messageVoiceNote *>(object)->caption_.get();
+    case td_api::messageWidget::ID:
+      return static_cast<const td_api::messageWidget *>(object)->caption_.get();
+    default:
+      return nullptr;
+  }
+}
+
+td::string check_text_in_td(std::size_t request, td::Td *td, PromisedQueryPtr query,
+                            td_api::object_ptr<td_api::inputMessageText> input_message_text,
+                            td::unique_ptr<Query> &answered) {
   auto dialog_id = td::DialogId(td::UserId(CHAT_USER_ID));
 
   // MessagesManager::send_message reads the content through this, and a
@@ -235,16 +534,10 @@ td::string check_in_td(std::size_t request, td::Td *td, PromisedQueryPtr query,
   // td/telegram/MessageContent.cpp, dup_message_content()).
   bool is_premium = td->option_manager_->get_option_boolean("is_premium");
   auto r_content = td::get_input_message_content(
-      dialog_id, td_api::object_ptr<td_api::InputMessageContent>(std::move(input_message_text)),
-      td, is_premium);
+      dialog_id, td_api::object_ptr<td_api::InputMessageContent>(std::move(input_message_text)), td,
+      is_premium);
   if (r_content.is_error()) {
-    // TDLib passes the error on as its object (td/telegram/Td.cpp,
-    // Td::send_error()), which the server's callback reports.
-    auto status = r_content.move_as_error();
-    get(FailQueryWithTdError())(
-        std::move(query), td_api::make_object<td_api::error>(status.code(), status.message().str()),
-        td::CSlice());
-    return refused(answered);
+    return refused_by_td(std::move(query), r_content.move_as_error(), answered);
   }
   auto content = r_content.move_as_ok();
   const auto *text = td::get_message_content_text(content.content.get());
@@ -259,10 +552,9 @@ td::string check_in_td(std::size_t request, td::Td *td, PromisedQueryPtr query,
   // The read-back skips new entities, and media timestamps for a bot
   // (td/telegram/MessagesManager.cpp,
   //     MessagesManager::on_update_sent_text_message()).
-  auto read_back = td::get_message_text(td->user_manager_.get(), text->text,
-                                        echo(std::move(input_entities)), true,
-                                        td->auth_manager_->is_bot(), td::G()->unix_time(), false,
-                                        "on_update_sent_text_message");
+  auto read_back = td::get_message_text(
+      td->user_manager_.get(), text->text, echo(std::move(input_entities)), true,
+      td->auth_manager_->is_bot(), td::G()->unix_time(), false, "on_update_sent_text_message");
 
   // A bot never skips bot commands, its messages' media timestamp bound
   // stays -1, and a server message passes the user manager
@@ -271,34 +563,113 @@ td::string check_in_td(std::size_t request, td::Td *td, PromisedQueryPtr query,
   //     MessagesManager::get_message_max_media_timestamp();
   // td/telegram/MessageContent.cpp, get_message_content_object()).
   auto object = td::get_formatted_text_object(td->user_manager_.get(), read_back, false, -1);
-  for (auto &entity : object->entities_) {
-    // The server writes a text mention with the user it knows, which a
-    // later reference gives.
-    if (entity->type_->get_id() == td_api::textEntityTypeMentionName::ID) {
-      fail(request, "reads back a text mention, which the reference does not cover yet");
-    }
+  return accepted(request, *object);
+}
+
+td::string check_caption_in_td(std::size_t request, td::Td *td, Media media, PromisedQueryPtr query,
+                               td_api::object_ptr<td_api::formattedText> caption,
+                               td::unique_ptr<Query> &answered) {
+  auto dialog_id = td::DialogId(td::UserId(CHAT_USER_ID));
+
+  // MessagesManager::send_message reads the content through this, then sends
+  // its copy (td/telegram/MessagesManager.cpp,
+  //     MessagesManager::process_input_message_content(),
+  //     MessagesManager::send_message()).
+  bool is_premium = td->option_manager_->get_option_boolean("is_premium");
+  auto r_content = td::get_input_message_content(
+      dialog_id, make_input_content(media, std::move(caption)), td, is_premium);
+  if (r_content.is_error()) {
+    return refused_by_td(std::move(query), r_content.move_as_error(), answered);
   }
-  return accepted(*object);
+  auto content =
+      td::dup_message_content(td, dialog_id, r_content.ok().content.get(),
+                              td::MessageContentDupType::Send, false, td::MessageCopyOptions());
+  CHECK(content != nullptr);
+  const auto *text = td::get_message_content_text(content.get());
+  CHECK(text != nullptr);
+
+  // The encoding of the caption's entities (td/telegram/MessagesManager.cpp,
+  // SendMediaQuery::send()).
+  auto input_entities =
+      td::get_input_message_entities(td->user_manager_.get(), text, "SendMediaQuery");
+
+  // Telegram's servers return the sent message whole, which TDLib reads back
+  // (td/telegram/MessagesManager.cpp,
+  //     MessagesManager::parse_telegram_api_message()).
+  auto date = td::G()->unix_time();
+  auto message = telegram_api::make_object<telegram_api::message>();
+  message->out_ = true;
+  message->id_ = 1;
+  message->from_id_ = telegram_api::make_object<telegram_api::peerUser>(BOT_USER_ID);
+  message->peer_id_ = telegram_api::make_object<telegram_api::peerUser>(CHAT_USER_ID);
+  message->date_ = date;
+  message->message_ = text->text;
+  message->entities_ = echo(std::move(input_entities));
+  message->media_ = make_media(media);
+  auto info =
+      get_deduced(ParseTelegramApiMessage())(td, std::move(message), false, false, "reference");
+  CHECK(info.content != nullptr);
+
+  // The content's object as MessagesManager gives it for the bot's own
+  // message, whose caption the server writes (td/telegram/MessagesManager.cpp,
+  //     MessagesManager::get_message_message_content_object();
+  // telegram-bot-api/Client.cpp, Client::JsonMessage::store()).
+  auto object =
+      td::get_message_content_object(info.content.get(), td, dialog_id, info.message_id, dialog_id,
+                                     true, true, false, td::DialogId(td::UserId(BOT_USER_ID)), date,
+                                     date, false, false, -1, false, false, "reference");
+  const auto *read_back = object == nullptr ? nullptr : caption_of(object.get());
+  if (read_back == nullptr) {
+    fail(request, "reads back a content without a caption");
+  }
+  return accepted(request, *read_back);
 }
 
 td::string check(std::size_t request, td::ConcurrentScheduler &scheduler,
                  td::ActorOwn<td::Td> &td_actor, td::Slice method, td::Slice field,
                  td::Slice parse_mode, td::Slice entities) {
-  td::unique_ptr<Query> answered;
-  auto query = make_query(method, field, parse_mode, entities, answered);
-
   // The query lowercases the method's name, which the server looks up
   // (telegram-bot-api/Query.cpp, Query::Query();
   // telegram-bot-api/Client.cpp, Client::on_cmd()).
-  if (query->method() != "sendmessage") {
+  auto name = td::to_lower(method);
+  const MediaSend *media_send = nullptr;
+  for (const auto &send : MEDIA_SENDS) {
+    if (name == send.method) {
+      media_send = &send;
+    }
+  }
+  if (name != "sendmessage" && media_send == nullptr) {
     fail(request, "names a method the reference does not cover yet");
   }
 
+  td::unique_ptr<Query> answered;
+  auto query = media_send == nullptr
+                   ? make_query(method, "text", "entities", field, parse_mode, entities, answered)
+                   : make_query(method, "caption", "caption_entities", field, parse_mode, entities,
+                                answered);
+
   // The handler reads the field, and Client::on_cmd reports its Status
-  // (telegram-bot-api/Client.cpp, Client::process_send_message_query()).
-  auto r_input_message_text = get(GetInputMessageText())(query.get());
-  if (r_input_message_text.is_error()) {
-    auto status = r_input_message_text.move_as_error();
+  // (telegram-bot-api/Client.cpp, Client::process_send_message_query(),
+  // Client::get_caption()).
+  td_api::object_ptr<td_api::inputMessageText> input_message_text;
+  td_api::object_ptr<td_api::formattedText> caption;
+  td::Status status;
+  if (media_send == nullptr) {
+    auto r_input_message_text = get(GetInputMessageText())(query.get());
+    if (r_input_message_text.is_error()) {
+      status = r_input_message_text.move_as_error();
+    } else {
+      input_message_text = r_input_message_text.move_as_ok();
+    }
+  } else {
+    auto r_caption = get(GetCaption())(query.get());
+    if (r_caption.is_error()) {
+      status = r_caption.move_as_error();
+    } else {
+      caption = r_caption.move_as_ok();
+    }
+  }
+  if (status.is_error()) {
     get(FailQueryWithError())(std::move(query), status.code(), status.message(), td::CSlice());
     return refused(answered);
   }
@@ -309,8 +680,12 @@ td::string check(std::size_t request, td::ConcurrentScheduler &scheduler,
   {
     auto guard = scheduler.get_main_guard();
     td::send_lambda(td_actor.get(), [&] {
-      line = check_in_td(request, td_actor.get().get_actor_unsafe(), std::move(query),
-                         r_input_message_text.move_as_ok(), answered);
+      auto *td = td_actor.get().get_actor_unsafe();
+      line = media_send == nullptr
+                 ? check_text_in_td(request, td, std::move(query), std::move(input_message_text),
+                                    answered)
+                 : check_caption_in_td(request, td, media_send->media, std::move(query),
+                                       std::move(caption), answered);
       done = true;
     });
   }
@@ -333,7 +708,7 @@ int run(int argc, char **argv) {
   options.net_query_stats = std::make_shared<td::NetQueryStats>();
   TdState state;
   auto td_actor = scheduler.create_actor_unsafe<td::Td>(0, "Td", td::make_unique<Callback>(&state),
-                                                         std::move(options));
+                                                        std::move(options));
   {
     auto guard = scheduler.get_main_guard();
     std::uint64_t id = SET_PARAMETERS_ID;
@@ -374,6 +749,7 @@ int run(int argc, char **argv) {
     td::send_lambda(td_actor.get(), [&] {
       auto *td = td_actor.get().get_actor_unsafe();
       td->auth_manager_.get()->*get(AuthManagerIsBot()) = true;
+      td->auth_manager_.get()->*get_deduced(AuthManagerState()) = get_deduced(AuthManagerStateOk());
       (td->user_manager_.get()->*get(UserManagerSetMyId()))(td::UserId(BOT_USER_ID));
       logged_in = true;
     });
@@ -405,8 +781,8 @@ int run(int argc, char **argv) {
     if (r_entities.is_error()) {
       fail(request, "holds entities that are no hex");
     }
-    auto answer = check(request, scheduler, td_actor, td::Slice(line).substr(0, tab),
-                        r_field.ok(), r_parse_mode.ok(), r_entities.ok());
+    auto answer = check(request, scheduler, td_actor, td::Slice(line).substr(0, tab), r_field.ok(),
+                        r_parse_mode.ok(), r_entities.ok());
     std::fwrite(answer.data(), 1, answer.size(), stdout);
     std::fputc('\n', stdout);
     std::fflush(stdout);

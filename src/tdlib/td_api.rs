@@ -140,45 +140,16 @@ pub(crate) struct MessageCopyOptions {
 )]
 #[cfg_attr(test, derive(Debug, PartialEq))]
 pub(crate) enum InputMessageContent {
-    InputMessageText {
-        text: Option<FormattedText>,
-    },
-    #[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
-    InputMessageAnimation {
-        caption: Option<FormattedText>,
-    },
-    #[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
-    InputMessageAudio {
-        caption: Option<FormattedText>,
-    },
-    #[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
-    InputMessageDocument {
-        caption: Option<FormattedText>,
-    },
-    #[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
-    InputMessagePaidMedia {
-        caption: Option<FormattedText>,
-    },
-    #[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
-    InputMessagePhoto {
-        caption: Option<FormattedText>,
-    },
-    #[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
-    InputMessageVideo {
-        caption: Option<FormattedText>,
-    },
-    #[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
-    InputMessageVoiceNote {
-        caption: Option<FormattedText>,
-    },
-    #[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
-    InputMessageWidget {
-        caption: Option<FormattedText>,
-    },
-    #[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
-    InputMessageSharedWidget {
-        caption: Option<FormattedText>,
-    },
+    InputMessageText { text: Option<FormattedText> },
+    InputMessageAnimation { caption: Option<FormattedText> },
+    InputMessageAudio { caption: Option<FormattedText> },
+    InputMessageDocument { caption: Option<FormattedText> },
+    InputMessagePaidMedia { caption: Option<FormattedText> },
+    InputMessagePhoto { caption: Option<FormattedText> },
+    InputMessageVideo { caption: Option<FormattedText> },
+    InputMessageVoiceNote { caption: Option<FormattedText> },
+    InputMessageWidget { caption: Option<FormattedText> },
+    InputMessageSharedWidget { caption: Option<FormattedText> },
 }
 
 // Ported from td/generate/scheme/td_api.tl, TextParseMode.
