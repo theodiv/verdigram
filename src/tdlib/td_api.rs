@@ -124,7 +124,7 @@ pub(crate) enum TextEntityType {
 
 // Ported from td/generate/scheme/td_api.tl, messageCopyOptions, without
 // new_show_caption_above_media.
-#[cfg_attr(not(test), expect(dead_code, reason = "no ported handler builds it"))]
+#[cfg_attr(not(test), expect(dead_code, reason = "no check copies a message yet"))]
 pub(crate) struct MessageCopyOptions {
     pub(crate) send_copy: bool,
     pub(crate) replace_caption: bool,
@@ -138,43 +138,44 @@ pub(crate) struct MessageCopyOptions {
     clippy::enum_variant_names,
     reason = "each variant keeps the name of its TL constructor"
 )]
+#[cfg_attr(test, derive(Debug, PartialEq))]
 pub(crate) enum InputMessageContent {
     InputMessageText {
         text: Option<FormattedText>,
     },
-    #[cfg_attr(not(test), expect(dead_code, reason = "no ported handler builds it"))]
+    #[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
     InputMessageAnimation {
         caption: Option<FormattedText>,
     },
-    #[cfg_attr(not(test), expect(dead_code, reason = "no ported handler builds it"))]
+    #[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
     InputMessageAudio {
         caption: Option<FormattedText>,
     },
-    #[cfg_attr(not(test), expect(dead_code, reason = "no ported handler builds it"))]
+    #[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
     InputMessageDocument {
         caption: Option<FormattedText>,
     },
-    #[cfg_attr(not(test), expect(dead_code, reason = "no ported handler builds it"))]
+    #[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
     InputMessagePaidMedia {
         caption: Option<FormattedText>,
     },
-    #[cfg_attr(not(test), expect(dead_code, reason = "no ported handler builds it"))]
+    #[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
     InputMessagePhoto {
         caption: Option<FormattedText>,
     },
-    #[cfg_attr(not(test), expect(dead_code, reason = "no ported handler builds it"))]
+    #[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
     InputMessageVideo {
         caption: Option<FormattedText>,
     },
-    #[cfg_attr(not(test), expect(dead_code, reason = "no ported handler builds it"))]
+    #[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
     InputMessageVoiceNote {
         caption: Option<FormattedText>,
     },
-    #[cfg_attr(not(test), expect(dead_code, reason = "no ported handler builds it"))]
+    #[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
     InputMessageWidget {
         caption: Option<FormattedText>,
     },
-    #[cfg_attr(not(test), expect(dead_code, reason = "no ported handler builds it"))]
+    #[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
     InputMessageSharedWidget {
         caption: Option<FormattedText>,
     },
