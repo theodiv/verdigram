@@ -279,6 +279,17 @@ fn get_input_entities(query: &Query<'_>, field_name: &[u8]) -> JsonValue {
     JsonValue::Null
 }
 
+// Ported from telegram-bot-api/Client.cpp, Client::get_caption().
+#[cfg_attr(not(test), expect(dead_code, reason = "no check reads a caption yet"))]
+fn get_caption(query: &Query<'_>, recorder: &mut Recorder) -> Result<td_api::FormattedText> {
+    get_formatted_text(
+        query.arg(b"caption").to_vec(),
+        query.arg(b"parse_mode").to_vec(),
+        get_input_entities(query, b"caption_entities"),
+        recorder,
+    )
+}
+
 // Ported from telegram-bot-api/Client.cpp, Client::get_text_entity_type().
 fn get_text_entity_type(object: &mut JsonObject) -> Result<Option<TextEntityType>> {
     let r#type = object.get_required_string_field(b"type")?;
@@ -492,6 +503,195 @@ pub(crate) fn process_send_message_query(
     recorder: &mut Recorder,
 ) -> Result<td_api::InputMessageContent> {
     get_input_message_text(query, recorder)
+}
+
+// Ported from telegram-bot-api/Client.cpp,
+// Client::process_send_animation_query(), its caption.
+#[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
+pub(crate) fn process_send_animation_query(
+    query: &Query<'_>,
+    recorder: &mut Recorder,
+) -> Result<td_api::InputMessageContent> {
+    let caption = get_caption(query, recorder)?;
+    Ok(td_api::InputMessageContent::InputMessageAnimation {
+        caption: Some(caption),
+    })
+}
+
+// Ported from telegram-bot-api/Client.cpp, Client::process_send_audio_query(),
+// its caption.
+#[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
+pub(crate) fn process_send_audio_query(
+    query: &Query<'_>,
+    recorder: &mut Recorder,
+) -> Result<td_api::InputMessageContent> {
+    let caption = get_caption(query, recorder)?;
+    Ok(td_api::InputMessageContent::InputMessageAudio {
+        caption: Some(caption),
+    })
+}
+
+// Ported from telegram-bot-api/Client.cpp,
+// Client::process_send_document_query(), its caption.
+#[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
+pub(crate) fn process_send_document_query(
+    query: &Query<'_>,
+    recorder: &mut Recorder,
+) -> Result<td_api::InputMessageContent> {
+    let caption = get_caption(query, recorder)?;
+    Ok(td_api::InputMessageContent::InputMessageDocument {
+        caption: Some(caption),
+    })
+}
+
+// Ported from telegram-bot-api/Client.cpp, Client::process_send_photo_query(),
+// its caption.
+#[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
+pub(crate) fn process_send_photo_query(
+    query: &Query<'_>,
+    recorder: &mut Recorder,
+) -> Result<td_api::InputMessageContent> {
+    let caption = get_caption(query, recorder)?;
+    Ok(td_api::InputMessageContent::InputMessagePhoto {
+        caption: Some(caption),
+    })
+}
+
+// Ported from telegram-bot-api/Client.cpp,
+// Client::process_send_live_photo_query(), its caption.
+#[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
+pub(crate) fn process_send_live_photo_query(
+    query: &Query<'_>,
+    recorder: &mut Recorder,
+) -> Result<td_api::InputMessageContent> {
+    let caption = get_caption(query, recorder)?;
+    Ok(td_api::InputMessageContent::InputMessagePhoto {
+        caption: Some(caption),
+    })
+}
+
+// Ported from telegram-bot-api/Client.cpp, Client::process_send_video_query(),
+// its caption.
+#[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
+pub(crate) fn process_send_video_query(
+    query: &Query<'_>,
+    recorder: &mut Recorder,
+) -> Result<td_api::InputMessageContent> {
+    let caption = get_caption(query, recorder)?;
+    Ok(td_api::InputMessageContent::InputMessageVideo {
+        caption: Some(caption),
+    })
+}
+
+// Ported from telegram-bot-api/Client.cpp, Client::process_send_voice_query(),
+// its caption.
+#[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
+pub(crate) fn process_send_voice_query(
+    query: &Query<'_>,
+    recorder: &mut Recorder,
+) -> Result<td_api::InputMessageContent> {
+    let caption = get_caption(query, recorder)?;
+    Ok(td_api::InputMessageContent::InputMessageVoiceNote {
+        caption: Some(caption),
+    })
+}
+
+// Ported from telegram-bot-api/Client.cpp,
+// Client::process_send_paid_media_query(), its caption.
+#[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
+pub(crate) fn process_send_paid_media_query(
+    query: &Query<'_>,
+    recorder: &mut Recorder,
+) -> Result<td_api::InputMessageContent> {
+    let caption = get_caption(query, recorder)?;
+    Ok(td_api::InputMessageContent::InputMessagePaidMedia {
+        caption: Some(caption),
+    })
+}
+
+// Ported from telegram-bot-api/Client.cpp, Client::process_send_widget_query(),
+// its caption.
+#[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
+pub(crate) fn process_send_widget_query(
+    query: &Query<'_>,
+    recorder: &mut Recorder,
+) -> Result<td_api::InputMessageContent> {
+    let caption = get_caption(query, recorder)?;
+    Ok(td_api::InputMessageContent::InputMessageWidget {
+        caption: Some(caption),
+    })
+}
+
+// Ported from telegram-bot-api/Client.cpp,
+// Client::process_send_shared_widget_query(), its caption.
+#[cfg_attr(not(test), expect(dead_code, reason = "no check sends a caption yet"))]
+pub(crate) fn process_send_shared_widget_query(
+    query: &Query<'_>,
+    recorder: &mut Recorder,
+) -> Result<td_api::InputMessageContent> {
+    let caption = get_caption(query, recorder)?;
+    Ok(td_api::InputMessageContent::InputMessageSharedWidget {
+        caption: Some(caption),
+    })
+}
+
+// Ported from telegram-bot-api/Client.cpp,
+// Client::process_copy_message_query(), its copy options.
+#[cfg_attr(not(test), expect(dead_code, reason = "no check copies a message yet"))]
+pub(crate) fn process_copy_message_query(
+    query: &Query<'_>,
+    recorder: &mut Recorder,
+) -> Result<td_api::MessageCopyOptions> {
+    let replace_caption = query.has_arg(b"caption");
+    let mut caption = None;
+    if replace_caption {
+        caption = Some(get_caption(query, recorder)?);
+    }
+    Ok(td_api::MessageCopyOptions {
+        send_copy: true,
+        replace_caption,
+        new_caption: caption,
+    })
+}
+
+// Ported from telegram-bot-api/Client.cpp,
+// Client::process_edit_message_text_query(), its text.
+#[cfg_attr(not(test), expect(dead_code, reason = "no check edits a message yet"))]
+pub(crate) fn process_edit_message_text_query(
+    query: &Query<'_>,
+    recorder: &mut Recorder,
+) -> Result<td_api::InputMessageContent> {
+    get_input_message_text(query, recorder)
+}
+
+// Ported from telegram-bot-api/Client.cpp,
+// Client::process_edit_message_caption_query(), its caption.
+#[cfg_attr(not(test), expect(dead_code, reason = "no check edits a message yet"))]
+pub(crate) fn process_edit_message_caption_query(
+    query: &Query<'_>,
+    recorder: &mut Recorder,
+) -> Result<td_api::FormattedText> {
+    get_caption(query, recorder)
+}
+
+// Ported from telegram-bot-api/Client.cpp,
+// Client::process_edit_ephemeral_message_text_query(), its text.
+#[cfg_attr(not(test), expect(dead_code, reason = "no check edits a message yet"))]
+pub(crate) fn process_edit_ephemeral_message_text_query(
+    query: &Query<'_>,
+    recorder: &mut Recorder,
+) -> Result<td_api::InputMessageContent> {
+    get_input_message_text(query, recorder)
+}
+
+// Ported from telegram-bot-api/Client.cpp,
+// Client::process_edit_ephemeral_message_caption_query(), its caption.
+#[cfg_attr(not(test), expect(dead_code, reason = "no check edits a message yet"))]
+pub(crate) fn process_edit_ephemeral_message_caption_query(
+    query: &Query<'_>,
+    recorder: &mut Recorder,
+) -> Result<td_api::FormattedText> {
+    get_caption(query, recorder)
 }
 
 // Ported from telegram-bot-api/Client.cpp, Client::get_date_time_format().

@@ -312,3 +312,207 @@ fn a_parse_mode_keeps_each_carriage_return_of_the_text() {
 
     assert_eq!(text.expect("a formatted text").text, b"a\rb\r\n");
 }
+
+#[test]
+fn each_media_send_puts_its_caption_and_caption_entities_in_its_content() {
+    type Process = fn(&Query<'_>, &mut Recorder) -> Result<td_api::InputMessageContent>;
+    let query = Query {
+        args: vec![
+            (b"caption".as_slice(), b"ab".as_slice()),
+            (
+                b"caption_entities".as_slice(),
+                br#"[{"offset":0,"length":1,"type":"bold"}]"#.as_slice(),
+            ),
+            (
+                b"entities".as_slice(),
+                br#"[{"offset":1,"length":1,"type":"italic"}]"#.as_slice(),
+            ),
+        ],
+    };
+    let caption = || {
+        Some(td_api::FormattedText {
+            text: b"ab".to_vec(),
+            entities: vec![entity(0, 1, TextEntityType::TextEntityTypeBold)],
+        })
+    };
+    let cases: [(&str, Process, td_api::InputMessageContent); 10] = [
+        (
+            "sendAnimation",
+            process_send_animation_query,
+            td_api::InputMessageContent::InputMessageAnimation { caption: caption() },
+        ),
+        (
+            "sendAudio",
+            process_send_audio_query,
+            td_api::InputMessageContent::InputMessageAudio { caption: caption() },
+        ),
+        (
+            "sendDocument",
+            process_send_document_query,
+            td_api::InputMessageContent::InputMessageDocument { caption: caption() },
+        ),
+        (
+            "sendPhoto",
+            process_send_photo_query,
+            td_api::InputMessageContent::InputMessagePhoto { caption: caption() },
+        ),
+        (
+            "sendLivePhoto",
+            process_send_live_photo_query,
+            td_api::InputMessageContent::InputMessagePhoto { caption: caption() },
+        ),
+        (
+            "sendVideo",
+            process_send_video_query,
+            td_api::InputMessageContent::InputMessageVideo { caption: caption() },
+        ),
+        (
+            "sendVoice",
+            process_send_voice_query,
+            td_api::InputMessageContent::InputMessageVoiceNote { caption: caption() },
+        ),
+        (
+            "sendPaidMedia",
+            process_send_paid_media_query,
+            td_api::InputMessageContent::InputMessagePaidMedia { caption: caption() },
+        ),
+        (
+            "sendWidget",
+            process_send_widget_query,
+            td_api::InputMessageContent::InputMessageWidget { caption: caption() },
+        ),
+        (
+            "sendSharedWidget",
+            process_send_shared_widget_query,
+            td_api::InputMessageContent::InputMessageSharedWidget { caption: caption() },
+        ),
+    ];
+    for (method, process, content) in cases {
+        assert_eq!(
+            process(&query, &mut Recorder::default()).expect(method),
+            content,
+            "{method}"
+        );
+    }
+}
+
+#[test]
+fn get_caption_reads_the_markup_of_its_parse_mode() {
+    let query = Query {
+        args: vec![
+            (b"caption".as_slice(), b"<b>a</b>".as_slice()),
+            (b"parse_mode".as_slice(), b"HTML".as_slice()),
+        ],
+    };
+
+    assert_eq!(
+        get_caption(&query, &mut Recorder::default()).expect("HTML"),
+        td_api::FormattedText {
+            text: b"a".to_vec(),
+            entities: vec![entity(0, 1, TextEntityType::TextEntityTypeBold)],
+        }
+    );
+}
+
+#[test]
+fn an_empty_caption_has_its_entities_read_where_an_empty_text_is_refused() {
+    let entities = br#"[{"offset":0,"length":1}]"#.as_slice();
+    let text_query = Query {
+        args: vec![
+            (b"text".as_slice(), b"".as_slice()),
+            (b"entities".as_slice(), entities),
+        ],
+    };
+    let caption_query = Query {
+        args: vec![
+            (b"caption".as_slice(), b"".as_slice()),
+            (b"caption_entities".as_slice(), entities),
+        ],
+    };
+    let recorder = &mut Recorder::default();
+    let cases: [(&str, Option<Status>, &[u8]); 4] = [
+        (
+            "editMessageText",
+            process_edit_message_text_query(&text_query, recorder).err(),
+            b"Message text is empty",
+        ),
+        (
+            "editEphemeralMessageText",
+            process_edit_ephemeral_message_text_query(&text_query, recorder).err(),
+            b"Message text is empty",
+        ),
+        (
+            "editMessageCaption",
+            process_edit_message_caption_query(&caption_query, recorder).err(),
+            b"Can't parse MessageEntity: Can't find field \"type\"",
+        ),
+        (
+            "editEphemeralMessageCaption",
+            process_edit_ephemeral_message_caption_query(&caption_query, recorder).err(),
+            b"Can't parse MessageEntity: Can't find field \"type\"",
+        ),
+    ];
+    for (method, error, message) in cases {
+        let error = error.expect(method);
+        assert_eq!((error.code(), error.message()), (400, message), "{method}");
+    }
+}
+
+#[test]
+fn a_copy_replaces_its_caption_only_where_the_request_carries_one() {
+    type Case = (
+        &'static str,
+        Vec<(&'static [u8], &'static [u8])>,
+        bool,
+        Option<td_api::FormattedText>,
+    );
+    let cases: Vec<Case> = vec![
+        (
+            "no caption, beside caption entities that its reading would refuse",
+            vec![(
+                b"caption_entities".as_slice(),
+                br#"[{"offset":0,"length":1}]"#.as_slice(),
+            )],
+            false,
+            None,
+        ),
+        (
+            "an empty caption",
+            vec![(b"caption".as_slice(), b"".as_slice())],
+            true,
+            Some(td_api::FormattedText {
+                text: Vec::new(),
+                entities: Vec::new(),
+            }),
+        ),
+        (
+            "a caption",
+            vec![
+                (b"caption".as_slice(), b"a".as_slice()),
+                (
+                    b"caption_entities".as_slice(),
+                    br#"[{"offset":0,"length":1,"type":"bold"}]"#.as_slice(),
+                ),
+            ],
+            true,
+            Some(td_api::FormattedText {
+                text: b"a".to_vec(),
+                entities: vec![entity(0, 1, TextEntityType::TextEntityTypeBold)],
+            }),
+        ),
+    ];
+    for (case, args, replace_caption, new_caption) in cases {
+        let options =
+            process_copy_message_query(&Query { args }, &mut Recorder::default()).expect(case);
+
+        assert_eq!(
+            (
+                options.send_copy,
+                options.replace_caption,
+                options.new_caption
+            ),
+            (true, replace_caption, new_caption),
+            "{case}"
+        );
+    }
+}

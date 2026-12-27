@@ -11,6 +11,13 @@ pub(crate) struct Query<'a> {
 }
 
 impl<'a> Query<'a> {
+    // Ported from telegram-bot-api/Query.h, Query::has_arg().
+    #[cfg_attr(not(test), expect(dead_code, reason = "no check copies a message yet"))]
+    pub(crate) fn has_arg(&self, key: &[u8]) -> bool {
+        let it = self.args.iter().find(|s| s.0 == key);
+        it.is_some()
+    }
+
     // Ported from telegram-bot-api/Query.h, Query::arg().
     pub(crate) fn arg(&self, key: &[u8]) -> &'a [u8] {
         let it = self.args.iter().find(|s| s.0 == key);
