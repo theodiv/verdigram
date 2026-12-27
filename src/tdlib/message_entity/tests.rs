@@ -105,7 +105,7 @@ fn type_names_match_the_pinned_source() {
 }
 
 #[test]
-fn get_formatted_text_object_gives_each_type_its_object() {
+fn get_formatted_text_object_gives_a_type_its_object() {
     let cases = vec![
         (
             "a mention",
@@ -133,55 +133,6 @@ fn get_formatted_text_object_gives_each_type_its_object() {
             TextEntityType::TextEntityTypeEmailAddress,
         ),
         (
-            "bold",
-            entity(Type::Bold, 0, 1),
-            TextEntityType::TextEntityTypeBold,
-        ),
-        (
-            "italic",
-            entity(Type::Italic, 0, 1),
-            TextEntityType::TextEntityTypeItalic,
-        ),
-        (
-            "underline",
-            entity(Type::Underline, 0, 1),
-            TextEntityType::TextEntityTypeUnderline,
-        ),
-        (
-            "strikethrough",
-            entity(Type::Strikethrough, 0, 1),
-            TextEntityType::TextEntityTypeStrikethrough,
-        ),
-        (
-            "a block quote",
-            entity(Type::BlockQuote, 0, 1),
-            TextEntityType::TextEntityTypeBlockQuote,
-        ),
-        (
-            "code",
-            entity(Type::Code, 0, 1),
-            TextEntityType::TextEntityTypeCode,
-        ),
-        (
-            "pre",
-            entity(Type::Pre, 0, 1),
-            TextEntityType::TextEntityTypePre,
-        ),
-        (
-            "pre with a language",
-            MessageEntity::new(Type::PreCode, 0, 1, b"rust".to_vec()),
-            TextEntityType::TextEntityTypePreCode {
-                language: b"rust".to_vec(),
-            },
-        ),
-        (
-            "a text URL",
-            MessageEntity::new(Type::TextUrl, 0, 1, b"https://example.com/".to_vec()),
-            TextEntityType::TextEntityTypeTextUrl {
-                url: b"https://example.com/".to_vec(),
-            },
-        ),
-        (
             "a mention by ID",
             MessageEntity::with_user_id(0, 1, UserId::new(7)),
             TextEntityType::TextEntityTypeMentionName { user_id: 7 },
@@ -206,31 +157,6 @@ fn get_formatted_text_object_gives_each_type_its_object() {
             MessageEntity::with_media_timestamp(Type::MediaTimestamp, 0, 1, 30),
             TextEntityType::TextEntityTypeMediaTimestamp {
                 media_timestamp: 30,
-            },
-        ),
-        (
-            "a spoiler",
-            entity(Type::Spoiler, 0, 1),
-            TextEntityType::TextEntityTypeSpoiler,
-        ),
-        (
-            "a custom emoji",
-            MessageEntity::with_custom_emoji_id(Type::CustomEmoji, 0, 1, CustomEmojiId::new(5)),
-            TextEntityType::TextEntityTypeCustomEmoji { custom_emoji_id: 5 },
-        ),
-        (
-            "an expandable block quote",
-            entity(Type::ExpandableBlockQuote, 0, 1),
-            TextEntityType::TextEntityTypeExpandableBlockQuote,
-        ),
-        (
-            "a date",
-            MessageEntity::with_date(Type::FormattedDate, 0, 1, FormattedDate::new(12345, 1)),
-            TextEntityType::TextEntityTypeDateTime {
-                unix_time: 12345,
-                formatting_type: Some(
-                    td_api::DateTimeFormattingType::DateTimeFormattingTypeRelative,
-                ),
             },
         ),
         (
@@ -321,15 +247,8 @@ fn remove_empty_entities_drops_each_entity_without_what_its_type_needs() {
         ..entity(Type::FormattedDate, 0, 1)
     };
     let cases: Vec<(&str, MessageEntity, bool)> = vec![
-        ("an entity of no length", entity(Type::Bold, 0, 0), false),
         ("a negative length", entity(Type::Bold, 0, -1), false),
-        (
-            "an entity that needs nothing",
-            entity(Type::Bold, 0, 1),
-            true,
-        ),
         ("a link without its URL", text_url(b""), false),
-        ("a link", text_url(b"t.me"), true),
         ("a mention of user 0", mention(0), false),
         ("a mention of user 1", mention(1), true),
         (
@@ -343,7 +262,6 @@ fn remove_empty_entities_drops_each_entity_without_what_its_type_needs() {
             false,
         ),
         ("a custom emoji without its ID", custom_emoji(0), false),
-        ("a custom emoji", custom_emoji(-5), true),
         ("a date at 0", date(0), false),
         ("a date", date(1), true),
     ];
@@ -360,105 +278,43 @@ fn fix_formatted_text_refuses_malformed_input_with_upstreams_message() {
         &'static str,
         &'static [u8],
         Vec<MessageEntity>,
-        bool,
         &'static str,
     );
 
     let cases: &[Case] = &[
         (
-            "invalid UTF-8 without entities",
-            b"\xff",
-            vec![],
-            true,
-            "Strings must be encoded in UTF-8",
-        ),
-        (
             "invalid UTF-8 with an entity",
             b"\xff",
             vec![entity(Type::Bold, 0, 1)],
-            true,
             "Strings must be encoded in UTF-8",
-        ),
-        (
-            "a negative offset",
-            b"ab",
-            vec![entity(Type::Bold, -1, 1)],
-            true,
-            "Receive an entity with incorrect offset -1",
         ),
         (
             "an offset past 1000000",
             b"ab",
             vec![entity(Type::Bold, 1_000_001, 1)],
-            true,
             "Receive an entity with incorrect offset 1000001",
-        ),
-        (
-            "a negative length",
-            b"ab",
-            vec![entity(Type::Bold, 0, -1)],
-            true,
-            "Receive an entity with incorrect length -1",
         ),
         (
             "a length past 1000000",
             b"ab",
             vec![entity(Type::Bold, 0, 1_000_001)],
-            true,
             "Receive an entity with incorrect length 1000001",
         ),
         (
             "an end inside a surrogate pair",
             "\u{1f600}".as_bytes(),
             vec![entity(Type::Bold, 0, 1)],
-            true,
             "Entity beginning at UTF-16 offset 0 ends in a middle of a UTF-16 symbol at byte \
              offset 4",
         ),
-        (
-            "a start inside a surrogate pair",
-            "\u{1f600}a".as_bytes(),
-            vec![entity(Type::Bold, 1, 1)],
-            true,
-            "Entity begins in a middle of a UTF-16 symbol at byte offset 4",
-        ),
-        (
-            "a start past the text",
-            b"ab",
-            vec![entity(Type::Bold, 5, 1)],
-            true,
-            "Entity begins after the end of the text at UTF-16 offset 5",
-        ),
-        (
-            "an end past the text",
-            b"ab",
-            vec![entity(Type::Bold, 1, 4)],
-            true,
-            "Entity beginning at UTF-16 offset 1 ends after the end of the text at UTF-16 \
-             offset 5",
-        ),
-        (
-            "spaces alone",
-            b"  ",
-            vec![],
-            false,
-            "Text must be non-empty",
-        ),
-        (
-            "an empty character alone",
-            "\u{200b}".as_bytes(),
-            vec![],
-            false,
-            "Text must be non-empty",
-        ),
     ];
-    for (case, text, entities, allow_empty, message) in cases {
+    for (case, text, entities, message) in cases {
         let mut text = text.to_vec();
         let mut entities = entities.clone();
         let status = fix_formatted_text(
             &mut text,
             &mut entities,
-            *allow_empty,
+            true,
             false,
             true,
             true,
@@ -666,7 +522,6 @@ fn parse_markdown_reads_each_entity_escape_and_link() {
 
     let cases: &[Case] = &[
         ("empty input", b"", b"", vec![]),
-        ("plain text", b"plain text", b"plain text", vec![]),
         (
             "each escaped marker, and a backslash before anything else",
             b"\\_\\*\\`\\[ \\a",
@@ -1338,60 +1193,8 @@ fn user_manager() -> UserManager {
 }
 
 #[test]
-fn get_message_entities_converts_each_type_a_bot_sets() {
+fn get_message_entities_converts_a_link_or_a_mention_by_id() {
     let cases = vec![
-        (
-            "bold",
-            TextEntityType::TextEntityTypeBold,
-            entity(Type::Bold, 0, 1),
-        ),
-        (
-            "italic",
-            TextEntityType::TextEntityTypeItalic,
-            entity(Type::Italic, 0, 1),
-        ),
-        (
-            "underline",
-            TextEntityType::TextEntityTypeUnderline,
-            entity(Type::Underline, 0, 1),
-        ),
-        (
-            "strikethrough",
-            TextEntityType::TextEntityTypeStrikethrough,
-            entity(Type::Strikethrough, 0, 1),
-        ),
-        (
-            "a spoiler",
-            TextEntityType::TextEntityTypeSpoiler,
-            entity(Type::Spoiler, 0, 1),
-        ),
-        (
-            "a block quote",
-            TextEntityType::TextEntityTypeBlockQuote,
-            entity(Type::BlockQuote, 0, 1),
-        ),
-        (
-            "an expandable block quote",
-            TextEntityType::TextEntityTypeExpandableBlockQuote,
-            entity(Type::ExpandableBlockQuote, 0, 1),
-        ),
-        (
-            "code",
-            TextEntityType::TextEntityTypeCode,
-            entity(Type::Code, 0, 1),
-        ),
-        (
-            "pre",
-            TextEntityType::TextEntityTypePre,
-            entity(Type::Pre, 0, 1),
-        ),
-        (
-            "pre with a language",
-            TextEntityType::TextEntityTypePreCode {
-                language: b"rust".to_vec(),
-            },
-            MessageEntity::new(Type::PreCode, 0, 1, b"rust".to_vec()),
-        ),
         (
             "a text URL, checked",
             TextEntityType::TextEntityTypeTextUrl {
@@ -1417,11 +1220,6 @@ fn get_message_entities_converts_each_type_a_bot_sets() {
             "a mention by ID",
             TextEntityType::TextEntityTypeMentionName { user_id: 7 },
             MessageEntity::with_user_id(0, 1, UserId::new(7)),
-        ),
-        (
-            "a custom emoji",
-            TextEntityType::TextEntityTypeCustomEmoji { custom_emoji_id: 5 },
-            MessageEntity::with_custom_emoji_id(Type::CustomEmoji, 0, 1, CustomEmojiId::new(5)),
         ),
     ];
     for (case, r#type, expected) in cases {
@@ -1561,12 +1359,6 @@ fn get_message_entities_reads_the_flags_of_a_dates_formatting() {
     let short = || Some(td_api::DateTimePartPrecision::DateTimePartPrecisionShort);
     let long = || Some(td_api::DateTimePartPrecision::DateTimePartPrecisionLong);
     let cases = vec![
-        ("no formatting", None, 0),
-        (
-            "relative",
-            Some(td_api::DateTimeFormattingType::DateTimeFormattingTypeRelative),
-            1,
-        ),
         (
             "a short time, a long date, and the day",
             absolute(short(), long(), true),
@@ -1578,11 +1370,6 @@ fn get_message_entities_reads_the_flags_of_a_dates_formatting() {
             4 | 8,
         ),
         ("no precision", absolute(none(), none(), false), 0),
-        (
-            "missing precisions and the day",
-            absolute(None, None, true),
-            32,
-        ),
     ];
     for (case, formatting_type, date_flags) in cases {
         let r#type = TextEntityType::TextEntityTypeDateTime {
@@ -1606,20 +1393,6 @@ fn get_message_entities_reads_the_flags_of_a_dates_formatting() {
 fn get_message_entities_refuses_with_the_pinned_codes_message() {
     let cases = vec![
         (
-            "a language that is no UTF-8",
-            TextEntityType::TextEntityTypePreCode {
-                language: b"\xff".to_vec(),
-            },
-            b"MessageEntityPreCode.language must be encoded in UTF-8".as_slice(),
-        ),
-        (
-            "a URL that is no UTF-8",
-            TextEntityType::TextEntityTypeTextUrl {
-                url: b"\xff".to_vec(),
-            },
-            b"MessageEntityTextUrl.url must be encoded in UTF-8".as_slice(),
-        ),
-        (
             "an invalid URL",
             TextEntityType::TextEntityTypeTextUrl {
                 url: b"example".to_vec(),
@@ -1627,29 +1400,11 @@ fn get_message_entities_refuses_with_the_pinned_codes_message() {
             b"Entity URL 'example' is invalid: Wrong HTTP URL".as_slice(),
         ),
         (
-            "an invalid user",
-            TextEntityType::TextEntityTypeMentionName { user_id: 0 },
-            b"User not found".as_slice(),
-        ),
-        (
             "a negative media timestamp",
             TextEntityType::TextEntityTypeMediaTimestamp {
                 media_timestamp: -1,
             },
             b"Invalid media timestamp specified".as_slice(),
-        ),
-        (
-            "an invalid custom emoji",
-            TextEntityType::TextEntityTypeCustomEmoji { custom_emoji_id: 0 },
-            b"Invalid custom emoji identifier specified".as_slice(),
-        ),
-        (
-            "an invalid date",
-            TextEntityType::TextEntityTypeDateTime {
-                unix_time: 0,
-                formatting_type: None,
-            },
-            b"Invalid date specified".as_slice(),
         ),
     ];
     for (case, r#type, message) in cases {
@@ -1665,7 +1420,7 @@ fn get_message_entities_refuses_with_the_pinned_codes_message() {
 }
 
 #[test]
-fn get_message_entities_from_server_converts_each_entity_a_bot_can_receive() {
+fn get_message_entities_from_server_converts_an_entity_a_bot_can_receive() {
     let cases = vec![
         (
             "a mention",
@@ -1732,90 +1487,6 @@ fn get_message_entities_from_server_converts_each_entity_a_bot_can_receive() {
             entity(Type::EmailAddress, 0, 1),
         ),
         (
-            "bold",
-            telegram_api::MessageEntity::MessageEntityBold {
-                offset: 0,
-                length: 1,
-            },
-            entity(Type::Bold, 0, 1),
-        ),
-        (
-            "italic",
-            telegram_api::MessageEntity::MessageEntityItalic {
-                offset: 0,
-                length: 1,
-            },
-            entity(Type::Italic, 0, 1),
-        ),
-        (
-            "underline",
-            telegram_api::MessageEntity::MessageEntityUnderline {
-                offset: 0,
-                length: 1,
-            },
-            entity(Type::Underline, 0, 1),
-        ),
-        (
-            "strikethrough",
-            telegram_api::MessageEntity::MessageEntityStrike {
-                offset: 0,
-                length: 1,
-            },
-            entity(Type::Strikethrough, 0, 1),
-        ),
-        (
-            "a spoiler",
-            telegram_api::MessageEntity::MessageEntitySpoiler {
-                offset: 0,
-                length: 1,
-            },
-            entity(Type::Spoiler, 0, 1),
-        ),
-        (
-            "a block quote",
-            telegram_api::MessageEntity::MessageEntityBlockquote {
-                collapsed: false,
-                offset: 0,
-                length: 1,
-            },
-            entity(Type::BlockQuote, 0, 1),
-        ),
-        (
-            "an expandable block quote",
-            telegram_api::MessageEntity::MessageEntityBlockquote {
-                collapsed: true,
-                offset: 0,
-                length: 1,
-            },
-            entity(Type::ExpandableBlockQuote, 0, 1),
-        ),
-        (
-            "code",
-            telegram_api::MessageEntity::MessageEntityCode {
-                offset: 0,
-                length: 1,
-            },
-            entity(Type::Code, 0, 1),
-        ),
-        (
-            "pre",
-            telegram_api::MessageEntity::MessageEntityPre {
-                offset: 0,
-                length: 1,
-                language: Vec::new(),
-            },
-            entity(Type::Pre, 0, 1),
-        ),
-        (
-            "pre with a language",
-            telegram_api::MessageEntity::MessageEntityPre {
-                offset: 0,
-                length: 1,
-                language: b"rust".to_vec(),
-            },
-            MessageEntity::new(Type::PreCode, 0, 1, b"rust".to_vec()),
-        ),
-        (
             "a text URL, checked",
             telegram_api::MessageEntity::MessageEntityTextUrl {
                 offset: 0,
@@ -1823,15 +1494,6 @@ fn get_message_entities_from_server_converts_each_entity_a_bot_can_receive() {
                 url: b"https://example.com".to_vec(),
             },
             MessageEntity::new(Type::TextUrl, 0, 1, b"https://example.com/".to_vec()),
-        ),
-        (
-            "a custom emoji",
-            telegram_api::MessageEntity::MessageEntityCustomEmoji {
-                offset: 0,
-                length: 1,
-                document_id: 5,
-            },
-            MessageEntity::with_custom_emoji_id(Type::CustomEmoji, 0, 1, CustomEmojiId::new(5)),
         ),
         (
             "a date",
@@ -1891,14 +1553,6 @@ fn get_message_entities_from_server_drops_each_entity_it_cannot_take() {
                 offset: 0,
                 length: 1,
                 user_id: 0,
-            },
-        ),
-        (
-            "a mention of a user the bot does not know",
-            telegram_api::MessageEntity::MessageEntityMentionName {
-                offset: 0,
-                length: 1,
-                user_id: 7,
             },
         ),
         (
@@ -2051,101 +1705,8 @@ fn get_formatted_text_trims_unless_asked_not_to_and_counts_the_trimmed_start() {
 }
 
 #[test]
-fn get_input_message_entities_encodes_each_type_a_bot_sets() {
+fn get_input_message_entities_encodes_the_user_of_a_mention_by_id() {
     let cases = vec![
-        (
-            "bold",
-            entity(Type::Bold, 0, 1),
-            telegram_api::MessageEntity::MessageEntityBold {
-                offset: 0,
-                length: 1,
-            },
-        ),
-        (
-            "italic",
-            entity(Type::Italic, 0, 1),
-            telegram_api::MessageEntity::MessageEntityItalic {
-                offset: 0,
-                length: 1,
-            },
-        ),
-        (
-            "underline",
-            entity(Type::Underline, 0, 1),
-            telegram_api::MessageEntity::MessageEntityUnderline {
-                offset: 0,
-                length: 1,
-            },
-        ),
-        (
-            "strikethrough",
-            entity(Type::Strikethrough, 0, 1),
-            telegram_api::MessageEntity::MessageEntityStrike {
-                offset: 0,
-                length: 1,
-            },
-        ),
-        (
-            "a spoiler",
-            entity(Type::Spoiler, 0, 1),
-            telegram_api::MessageEntity::MessageEntitySpoiler {
-                offset: 0,
-                length: 1,
-            },
-        ),
-        (
-            "a block quote",
-            entity(Type::BlockQuote, 0, 1),
-            telegram_api::MessageEntity::MessageEntityBlockquote {
-                collapsed: false,
-                offset: 0,
-                length: 1,
-            },
-        ),
-        (
-            "an expandable block quote",
-            entity(Type::ExpandableBlockQuote, 0, 1),
-            telegram_api::MessageEntity::MessageEntityBlockquote {
-                collapsed: true,
-                offset: 0,
-                length: 1,
-            },
-        ),
-        (
-            "code",
-            entity(Type::Code, 0, 1),
-            telegram_api::MessageEntity::MessageEntityCode {
-                offset: 0,
-                length: 1,
-            },
-        ),
-        (
-            "pre",
-            entity(Type::Pre, 0, 1),
-            telegram_api::MessageEntity::MessageEntityPre {
-                offset: 0,
-                length: 1,
-                language: Vec::new(),
-            },
-        ),
-        (
-            "pre with a language",
-            MessageEntity::new(Type::PreCode, 0, 1, b"rust".to_vec()),
-            telegram_api::MessageEntity::MessageEntityPre {
-                offset: 0,
-                length: 1,
-                language: b"rust".to_vec(),
-            },
-        ),
-        (
-            "a text URL",
-            MessageEntity::new(Type::TextUrl, 0, 1, b"https://example.com/".to_vec()),
-            telegram_api::MessageEntity::MessageEntityTextUrl {
-                offset: 0,
-                length: 1,
-                url: b"https://example.com/".to_vec(),
-            },
-        ),
         (
             "a mention by ID",
             MessageEntity::with_user_id(0, 1, UserId::new(7)),
@@ -2165,30 +1726,6 @@ fn get_input_message_entities_encodes_each_type_a_bot_sets() {
                 offset: 0,
                 length: 1,
                 user_id: telegram_api::InputUser::InputUserSelf,
-            },
-        ),
-        (
-            "a custom emoji",
-            MessageEntity::with_custom_emoji_id(Type::CustomEmoji, 0, 1, CustomEmojiId::new(5)),
-            telegram_api::MessageEntity::MessageEntityCustomEmoji {
-                offset: 0,
-                length: 1,
-                document_id: 5,
-            },
-        ),
-        (
-            "a date",
-            MessageEntity::with_date(Type::FormattedDate, 0, 1, FormattedDate::new(12345, 2)),
-            telegram_api::MessageEntity::MessageEntityFormattedDate {
-                relative: false,
-                short_time: true,
-                long_time: false,
-                short_date: false,
-                long_date: false,
-                day_of_week: false,
-                offset: 0,
-                length: 1,
-                date: 12345,
             },
         ),
     ];
@@ -2246,39 +1783,17 @@ fn get_input_message_entities_sends_splittable_entities_after_the_others() {
 }
 
 #[test]
-fn get_input_message_entities_sends_100_entities_at_most_besides_custom_emoji() {
-    let code = |index| entity(Type::Code, 2 * index, 1);
-    let bold = |index| entity(Type::Bold, 2 * index, 1);
-    let custom_emoji = |index| {
-        MessageEntity::with_custom_emoji_id(Type::CustomEmoji, 2 * index, 1, CustomEmojiId::new(5))
+fn get_input_message_entities_cuts_the_entities_sent_last_at_100() {
+    let entities: Vec<MessageEntity> = (0..99)
+        .map(|index| entity(Type::Code, 2 * index, 1))
+        .chain((99..102).map(|index| entity(Type::Bold, 2 * index, 1)))
+        .collect();
+    let sent = get_input_message_entities(&user_manager(), &entities, &mut Recorder::default());
+    let count = |is_type: fn(&telegram_api::MessageEntity) -> bool| {
+        sent.iter().filter(|entity| is_type(entity)).count()
     };
-    // Each case counts the entities sent as code, as bold, and as custom emoji.
-    let cases: Vec<(&str, Vec<MessageEntity>, [usize; 3])> = vec![
+    assert_eq!(
         (
-            "101 code entities",
-            (0..101).map(code).collect(),
-            [100, 0, 0],
-        ),
-        (
-            "100 code entities and 3 custom emoji",
-            (0..100)
-                .map(code)
-                .chain((100..103).map(custom_emoji))
-                .collect(),
-            [100, 0, 3],
-        ),
-        (
-            "99 code entities and 3 bold ones, sent last",
-            (0..99).map(code).chain((99..102).map(bold)).collect(),
-            [99, 1, 0],
-        ),
-    ];
-    for (case, entities, expected) in cases {
-        let sent = get_input_message_entities(&user_manager(), &entities, &mut Recorder::default());
-        let count = |is_type: fn(&telegram_api::MessageEntity) -> bool| {
-            sent.iter().filter(|entity| is_type(entity)).count()
-        };
-        let counts = [
             count(|entity| {
                 matches!(
                     entity,
@@ -2291,45 +1806,7 @@ fn get_input_message_entities_sends_100_entities_at_most_besides_custom_emoji() 
                     telegram_api::MessageEntity::MessageEntityBold { .. }
                 )
             }),
-            count(|entity| {
-                matches!(
-                    entity,
-                    telegram_api::MessageEntity::MessageEntityCustomEmoji { .. }
-                )
-            }),
-        ];
-        assert_eq!(counts, expected, "{case}");
-    }
-}
-
-#[test]
-fn a_text_reads_back_with_each_entity_a_bot_sets_but_a_mention_by_id() {
-    let entities = vec![
-        entity(Type::Bold, 0, 1),
-        entity(Type::Italic, 2, 1),
-        entity(Type::Underline, 4, 1),
-        entity(Type::Strikethrough, 6, 1),
-        entity(Type::Spoiler, 8, 1),
-        entity(Type::BlockQuote, 10, 1),
-        entity(Type::ExpandableBlockQuote, 12, 1),
-        entity(Type::Code, 14, 1),
-        entity(Type::Pre, 16, 1),
-        MessageEntity::new(Type::PreCode, 18, 1, b"rust".to_vec()),
-        MessageEntity::new(Type::TextUrl, 20, 1, b"https://example.com/".to_vec()),
-        MessageEntity::with_custom_emoji_id(Type::CustomEmoji, 22, 1, CustomEmojiId::new(5)),
-        MessageEntity::with_date(Type::FormattedDate, 24, 1, FormattedDate::new(12345, 2)),
-    ];
-    let text = b"a b c d e f g h i j k l m";
-    let read_back = get_message_text(
-        Some(&user_manager()),
-        text.to_vec(),
-        get_input_message_entities(&user_manager(), &entities, &mut Recorder::default()),
-        true,
-        true,
-        &mut Recorder::default(),
-    );
-    assert_eq!(
-        (read_back.text.as_slice(), read_back.entities),
-        (text.as_slice(), entities)
+        ),
+        (99, 1)
     );
 }

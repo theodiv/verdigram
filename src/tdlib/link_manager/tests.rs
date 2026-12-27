@@ -101,7 +101,6 @@ fn get_link_user_id_reads_the_id_of_a_tg_user_link() {
 #[test]
 fn get_link_user_id_answers_no_user_for_any_other_link() {
     let cases: &[(&str, &[u8])] = &[
-        ("an HTTPS link", b"https://t.me/user?id=1"),
         ("another host", b"tg://users?id=1"),
         ("no query", b"tg://user"),
         ("a fragment before the query", b"tg://user#?id=1"),

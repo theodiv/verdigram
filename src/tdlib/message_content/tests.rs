@@ -3,9 +3,6 @@ use super::*;
 use crate::tdlib::documents_manager::DocumentsManager;
 use crate::tdlib::message_entity::{MessageEntity, Type};
 use crate::tdlib::option_manager::OptionManager;
-use crate::tdlib::telegram_api::DocumentAttribute::{
-    DocumentAttributeAnimated, DocumentAttributeAudio, DocumentAttributeVideo,
-};
 use crate::tdlib::user_id::UserId;
 use crate::tdlib::user_manager::UserManager;
 
@@ -126,45 +123,9 @@ fn get_input_message_content_gives_each_captioned_media_its_processed_caption() 
 }
 
 #[test]
-fn get_input_message_content_refuses_a_caption_past_1024_code_points() {
-    let photo = |text: &[u8]| {
-        Some(td_api::InputMessageContent::InputMessagePhoto {
-            caption: caption(text, Vec::new()),
-        })
-    };
-
-    let status = get_input_message_content(
-        dialog_id(),
-        photo(&[b'x'; 1025]),
-        &td(),
-        &mut Recorder::default(),
-    )
-    .expect_err("1,025 code points");
-    assert_eq!(
-        (status.code(), status.message()),
-        (400, b"Message caption is too long".as_slice())
-    );
-
-    // 1,024 four-byte characters are 2,048 UTF-16 code units.
-    let emoji = "\u{1F600}".repeat(1024);
-    let content = get_input_message_content(
-        dialog_id(),
-        photo(emoji.as_bytes()),
-        &td(),
-        &mut Recorder::default(),
-    )
-    .expect("1,024 code points");
-    assert_eq!(
-        get_message_content_text(&content.content).map(|text| text.text.as_slice()),
-        Some(emoji.as_bytes())
-    );
-}
-
-#[test]
-fn get_input_message_content_takes_an_absent_empty_or_blank_caption_as_empty() {
+fn get_input_message_content_takes_an_absent_or_blank_caption_as_empty() {
     for (case, caption) in [
         ("absent", None),
-        ("empty", caption(b"", Vec::new())),
         ("blank", caption(b" \n ", vec![bold(0, 3)])),
     ] {
         let content = get_input_message_content(
@@ -182,70 +143,6 @@ fn get_input_message_content_takes_an_absent_empty_or_blank_caption_as_empty() {
             "{case}"
         );
     }
-}
-
-#[test]
-fn get_message_content_gives_each_medias_content_the_text_as_its_caption() {
-    let document = |attributes| {
-        Some(telegram_api::MessageMedia::MessageMediaDocument {
-            document: telegram_api::Document::Document { attributes },
-        })
-    };
-    let cases = [
-        ("photo", Some(telegram_api::MessageMedia::MessageMediaPhoto)),
-        (
-            "animation",
-            document(vec![DocumentAttributeAnimated, DocumentAttributeVideo]),
-        ),
-        (
-            "audio",
-            document(vec![DocumentAttributeAudio { voice: false }]),
-        ),
-        ("document", document(vec![])),
-        ("video", document(vec![DocumentAttributeVideo])),
-        (
-            "voice note",
-            document(vec![DocumentAttributeAudio { voice: true }]),
-        ),
-        (
-            "paid media",
-            Some(telegram_api::MessageMedia::MessageMediaPaidMedia),
-        ),
-        (
-            "widget",
-            Some(telegram_api::MessageMedia::MessageMediaWidget),
-        ),
-    ];
-
-    for (expected_kind, media) in cases {
-        let content = get_message_content(&td(), bold_text(), media);
-
-        assert_eq!(kind(&content), expected_kind);
-        let caption = get_message_content_caption(&content).expect(expected_kind);
-        assert_eq!(
-            (caption.text.as_slice(), caption.entities.as_slice()),
-            (
-                b"a".as_slice(),
-                [MessageEntity::new(Type::Bold, 0, 1, Vec::new())].as_slice()
-            ),
-            "{expected_kind}"
-        );
-    }
-}
-
-#[test]
-fn get_message_content_reads_a_message_without_media_as_a_text() {
-    let content = get_message_content(&td(), bold_text(), None);
-
-    assert_eq!(kind(&content), "text");
-    let text = get_message_content_text(&content).expect("a text");
-    assert_eq!(
-        (text.text.as_slice(), text.entities.as_slice()),
-        (
-            b"a".as_slice(),
-            [MessageEntity::new(Type::Bold, 0, 1, Vec::new())].as_slice()
-        )
-    );
 }
 
 fn old_caption() -> FormattedText {

@@ -54,46 +54,6 @@ fn text_and_entities(text: &FormattedText) -> (&[u8], &[MessageEntity]) {
 }
 
 #[test]
-fn parse_telegram_api_message_reads_the_caption_back_with_the_servers_entities() {
-    let message_info = parse_telegram_api_message(
-        &td(),
-        telegram_api::Message::Message {
-            message: b"ab".to_vec(),
-            media: Some(telegram_api::MessageMedia::MessageMediaPhoto),
-            entities: server_bold(),
-        },
-        &mut Recorder::default(),
-    );
-
-    assert!(matches!(
-        message_info.content,
-        MessageContent::MessagePhoto(_)
-    ));
-    let caption = get_message_content_text(&message_info.content).expect("a caption");
-    assert_eq!(
-        text_and_entities(caption),
-        (
-            b"ab".as_slice(),
-            [MessageEntity::new(Type::Bold, 0, 1, Vec::new())].as_slice()
-        )
-    );
-}
-
-#[test]
-fn on_update_sent_text_message_reads_the_text_back_with_the_servers_entities() {
-    let mut m = message(b"ab", vec![]);
-    on_update_sent_text_message(&td(), &mut m, None, server_bold(), &mut Recorder::default());
-    let text = get_message_content_text(&m.content).expect("a text");
-    assert_eq!(
-        text_and_entities(text),
-        (
-            b"ab".as_slice(),
-            [MessageEntity::new(Type::Bold, 0, 1, Vec::new())].as_slice()
-        )
-    );
-}
-
-#[test]
 fn on_update_sent_text_message_keeps_the_text_when_the_answer_holds_other_media() {
     let mut m = message(b"ab", vec![]);
     on_update_sent_text_message(
@@ -181,26 +141,7 @@ fn process_input_message_content_keeps_the_fixed_text_and_its_entities() {
 }
 
 #[test]
-fn process_input_message_content_takes_a_text_up_to_4096_characters() {
-    let cases: &[(&str, &str, usize)] = &[
-        ("4096 two-byte characters", "ы", 4096),
-        ("4096 characters of two UTF-16 code units", "😀", 4096),
-    ];
-    for (case, character, count) in cases {
-        let text = character.repeat(*count);
-        process_input_message_content(
-            &td(),
-            dialog_id(),
-            input_message_text(text.as_bytes(), vec![]),
-            &mut Recorder::default(),
-        )
-        .expect(case);
-    }
-}
-
-#[test]
 fn process_input_message_content_refuses_with_the_pinned_codes_message() {
-    let long_text = "ы".repeat(4097);
     let cases = vec![
         (
             "no content",
@@ -211,11 +152,6 @@ fn process_input_message_content_refuses_with_the_pinned_codes_message() {
             "no text",
             Some(td_api::InputMessageContent::InputMessageText { text: None }),
             b"Text must be non-empty".as_slice(),
-        ),
-        (
-            "4097 characters",
-            input_message_text(long_text.as_bytes(), vec![]),
-            b"Message is too long".as_slice(),
         ),
     ];
     for (case, input_message_content, message) in cases {

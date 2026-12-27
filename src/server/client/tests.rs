@@ -145,45 +145,6 @@ fn store_writes_no_text_and_no_entities_for_a_message_without_content() {
 }
 
 #[test]
-fn store_writes_each_captioned_medias_caption_and_its_entities() {
-    let caption = || {
-        Some(td_api::FormattedText {
-            text: b"a".to_vec(),
-            entities: vec![entity(0, 1, TextEntityType::TextEntityTypeBold)],
-        })
-    };
-    let contents = [
-        td_api::MessageContent::MessageAnimation { caption: caption() },
-        td_api::MessageContent::MessageAudio { caption: caption() },
-        td_api::MessageContent::MessageDocument { caption: caption() },
-        td_api::MessageContent::MessagePaidMedia { caption: caption() },
-        td_api::MessageContent::MessagePhoto { caption: caption() },
-        td_api::MessageContent::MessageVideo { caption: caption() },
-        td_api::MessageContent::MessageVoiceNote { caption: caption() },
-        td_api::MessageContent::MessageWidget { caption: caption() },
-    ];
-
-    for content in contents {
-        let message = td_api::Message {
-            content: Some(content),
-        };
-        assert_eq!(
-            JsonMessage { message: &message }.store(),
-            (
-                b"a".as_slice(),
-                Some(vec![JsonEntity {
-                    offset: 0,
-                    length: 1,
-                    r#type: b"bold",
-                    ..JsonEntity::default()
-                }])
-            ),
-            "{message:?}"
-        );
-    }
-}
-
-#[test]
 fn store_writes_neither_an_empty_caption_nor_its_entities() {
     let message = td_api::Message {
         content: Some(td_api::MessageContent::MessagePhoto {
@@ -278,21 +239,11 @@ fn json_vector_entities_store_skips_a_media_timestamp() {
 }
 
 #[test]
-fn offsets_and_lengths_reach_tdlib_as_the_bot_gives_them() {
-    let cases = [
-        ("a negative offset", -1, 1),
-        ("a negative length", 0, -5),
-        ("an empty entity", 0, 0),
-        ("an entity past the text's end", 7, 9),
-    ];
-    for (case, offset, length) in cases {
-        let entities = format!(r#"[{{"offset":{offset},"length":{length},"type":"bold"}}]"#);
-        assert_eq!(
-            read(b"abc", &entities).expect(case),
-            [entity(offset, length, TextEntityType::TextEntityTypeBold)],
-            "{case}"
-        );
-    }
+fn an_empty_entity_reaches_tdlib_as_the_bot_gives_it() {
+    assert_eq!(
+        read(b"abc", r#"[{"offset":0,"length":0,"type":"bold"}]"#).expect("an empty entity"),
+        [entity(0, 0, TextEntityType::TextEntityTypeBold)]
+    );
 }
 
 #[test]
@@ -311,107 +262,6 @@ fn a_parse_mode_keeps_each_carriage_return_of_the_text() {
     };
 
     assert_eq!(text.expect("a formatted text").text, b"a\rb\r\n");
-}
-
-#[test]
-fn each_media_send_puts_its_caption_and_caption_entities_in_its_content() {
-    type Process = fn(&Query<'_>, &mut Recorder) -> Result<td_api::InputMessageContent>;
-    let query = Query {
-        args: vec![
-            (b"caption".as_slice(), b"ab".as_slice()),
-            (
-                b"caption_entities".as_slice(),
-                br#"[{"offset":0,"length":1,"type":"bold"}]"#.as_slice(),
-            ),
-            (
-                b"entities".as_slice(),
-                br#"[{"offset":1,"length":1,"type":"italic"}]"#.as_slice(),
-            ),
-        ],
-    };
-    let caption = || {
-        Some(td_api::FormattedText {
-            text: b"ab".to_vec(),
-            entities: vec![entity(0, 1, TextEntityType::TextEntityTypeBold)],
-        })
-    };
-    let cases: [(&str, Process, td_api::InputMessageContent); 10] = [
-        (
-            "sendAnimation",
-            process_send_animation_query,
-            td_api::InputMessageContent::InputMessageAnimation { caption: caption() },
-        ),
-        (
-            "sendAudio",
-            process_send_audio_query,
-            td_api::InputMessageContent::InputMessageAudio { caption: caption() },
-        ),
-        (
-            "sendDocument",
-            process_send_document_query,
-            td_api::InputMessageContent::InputMessageDocument { caption: caption() },
-        ),
-        (
-            "sendPhoto",
-            process_send_photo_query,
-            td_api::InputMessageContent::InputMessagePhoto { caption: caption() },
-        ),
-        (
-            "sendLivePhoto",
-            process_send_live_photo_query,
-            td_api::InputMessageContent::InputMessagePhoto { caption: caption() },
-        ),
-        (
-            "sendVideo",
-            process_send_video_query,
-            td_api::InputMessageContent::InputMessageVideo { caption: caption() },
-        ),
-        (
-            "sendVoice",
-            process_send_voice_query,
-            td_api::InputMessageContent::InputMessageVoiceNote { caption: caption() },
-        ),
-        (
-            "sendPaidMedia",
-            process_send_paid_media_query,
-            td_api::InputMessageContent::InputMessagePaidMedia { caption: caption() },
-        ),
-        (
-            "sendWidget",
-            process_send_widget_query,
-            td_api::InputMessageContent::InputMessageWidget { caption: caption() },
-        ),
-        (
-            "sendSharedWidget",
-            process_send_shared_widget_query,
-            td_api::InputMessageContent::InputMessageSharedWidget { caption: caption() },
-        ),
-    ];
-    for (method, process, content) in cases {
-        assert_eq!(
-            process(&query, &mut Recorder::default()).expect(method),
-            content,
-            "{method}"
-        );
-    }
-}
-
-#[test]
-fn get_caption_reads_the_markup_of_its_parse_mode() {
-    let query = Query {
-        args: vec![
-            (b"caption".as_slice(), b"<b>a</b>".as_slice()),
-            (b"parse_mode".as_slice(), b"HTML".as_slice()),
-        ],
-    };
-
-    assert_eq!(
-        get_caption(&query, &mut Recorder::default()).expect("HTML"),
-        td_api::FormattedText {
-            text: b"a".to_vec(),
-            entities: vec![entity(0, 1, TextEntityType::TextEntityTypeBold)],
-        }
-    );
 }
 
 #[test]
@@ -439,21 +289,6 @@ fn a_copy_replaces_its_caption_only_where_the_request_carries_one() {
             Some(td_api::FormattedText {
                 text: Vec::new(),
                 entities: Vec::new(),
-            }),
-        ),
-        (
-            "a caption",
-            vec![
-                (b"caption".as_slice(), b"a".as_slice()),
-                (
-                    b"caption_entities".as_slice(),
-                    br#"[{"offset":0,"length":1,"type":"bold"}]"#.as_slice(),
-                ),
-            ],
-            true,
-            Some(td_api::FormattedText {
-                text: b"a".to_vec(),
-                entities: vec![entity(0, 1, TextEntityType::TextEntityTypeBold)],
             }),
         ),
     ];

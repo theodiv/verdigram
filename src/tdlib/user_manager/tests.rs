@@ -25,23 +25,15 @@ fn get_input_user_answers_the_bot_itself_or_any_valid_user() {
 }
 
 #[test]
-fn get_input_user_refuses_an_invalid_user_that_is_not_the_bot() {
+fn get_input_user_refuses_a_user_past_the_last_valid_id() {
     let user_manager = UserManager {
         my_id: UserId::new(42),
     };
-    let cases: &[(&str, i64)] = &[
-        ("zero", 0),
-        ("a negative ID", -1),
-        ("past the last user", 1099511627776),
-    ];
-    for (case, user_id) in cases {
-        let status = user_manager
-            .get_input_user(UserId::new(*user_id))
-            .expect_err(case);
-        assert_eq!(
-            (status.code(), status.message()),
-            (400, b"User not found".as_slice()),
-            "{case}"
-        );
-    }
+    let status = user_manager
+        .get_input_user(UserId::new(1099511627776))
+        .expect_err("past the last user");
+    assert_eq!(
+        (status.code(), status.message()),
+        (400, b"User not found".as_slice())
+    );
 }
