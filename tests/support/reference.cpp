@@ -241,6 +241,14 @@ const PathName PATHS[] = {{"sendmessage", Path::SendMessage},
   std::_Exit(2);
 }
 
+// Yields, so the run_main that runs the event ending a wait returns without
+// polling, where it would poll until TDLib's next timer or for its whole
+// timeout (tdactor/td/actor/impl/Scheduler.cpp, Scheduler::run_no_guard()).
+void end_wait(bool &flag) {
+  flag = true;
+  td::Scheduler::instance()->yield();
+}
+
 struct TdState {
   bool parameters_set = false;
 };
@@ -252,7 +260,7 @@ class Callback final : public td::TdCallback {
 
   void on_result(std::uint64_t id, td_api::object_ptr<td_api::Object> result) final {
     if (id == SET_PARAMETERS_ID) {
-      state_->parameters_set = true;
+      end_wait(state_->parameters_set);
     }
   }
 
@@ -891,7 +899,7 @@ td::string check(std::size_t request, td::ConcurrentScheduler &scheduler,
                                           std::move(caption), answered);
           break;
       }
-      done = true;
+      end_wait(done);
     });
   }
   while (!done) {
@@ -956,7 +964,7 @@ int run(int argc, char **argv) {
       td->auth_manager_.get()->*get(AuthManagerIsBot()) = true;
       td->auth_manager_.get()->*get_deduced(AuthManagerState()) = get_deduced(AuthManagerStateOk());
       (td->user_manager_.get()->*get(UserManagerSetMyId()))(td::UserId(BOT_USER_ID));
-      logged_in = true;
+      end_wait(logged_in);
     });
   }
   while (!logged_in) {

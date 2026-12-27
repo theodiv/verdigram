@@ -627,6 +627,35 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "runs the pinned telegram-bot-api"]
+    fn the_reference_answers_a_slow_first_request_once_its_work_is_done() {
+        // TDLib's work on these nested links outlasts the 1 ms binlog flush
+        // that the login arms, the one timer that could end a poll after the
+        // work, so a driver that polled would answer only after its 10 s
+        // timeout.
+        let field = [b"[".repeat(2048), b"a".repeat(4096), b"]".repeat(2048)].concat();
+        let reference = Reference::build().unwrap_or_else(|err| panic!("{}", report(&err)));
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let request = Request {
+            method: "sendMessage",
+            field: &field,
+            parse_mode: b"MarkdownV2",
+            entities: b"",
+        };
+
+        let start = Instant::now();
+        reference
+            .answer(folder.path(), &[request])
+            .unwrap_or_else(|err| panic!("{}", report(&err)));
+        let took = start.elapsed();
+
+        assert!(
+            took < Duration::from_secs(5),
+            "the reference answered after {took:?}"
+        );
+    }
+
+    #[test]
     fn a_folder_without_a_checkout_fails_naming_the_folder() {
         let folder = tempfile::tempdir().expect("a temporary folder");
 
