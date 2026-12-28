@@ -7,6 +7,8 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-28
+
 ### Added
 
 - Add `Method::SendAnimation`, `Method::SendAudio`, `Method::SendDocument`,
@@ -82,7 +84,8 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Add `MarkKind::as_str` and `DependsOn::as_str`, the names a verdict line gives
   a mark's kind and the party it depends on.
 
-[Unreleased]: https://github.com/theodiv/verdigram/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/theodiv/verdigram/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/theodiv/verdigram/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/theodiv/verdigram/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/theodiv/verdigram/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/theodiv/verdigram/releases/tag/v0.1.0
