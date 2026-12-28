@@ -18,6 +18,8 @@ old and the new behavior.
   behavior its docs describe.
 - The Cargo features, and what each enables.
 - The command line's flags, output, exit codes, and diagnostic prefixes.
+- The release binaries: their names, their download addresses, and their
+  platforms.
 - The behavior the reference describes.
 
 ## What Is Not Covered
@@ -50,3 +52,8 @@ Removing or renaming a flag, changing what a flag does, changing what an exit
 code means or giving a failure a new code, and changing a diagnostic prefix
 break callers; moving a failure from `1` to `75` does not, since it only invites
 a retry.
+
+## Release Binaries
+
+Renaming an archive, changing its download address, or dropping a platform's
+archive breaks callers; adding a platform does not.

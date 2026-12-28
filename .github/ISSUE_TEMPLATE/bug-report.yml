@@ -43,7 +43,7 @@ body:
     id: installation-method
     attributes:
       label: Installation method
-      placeholder: cargo add, cargo install, or a clone
+      placeholder: cargo add, cargo install, a release binary, or a clone
     validations:
       required: true
 

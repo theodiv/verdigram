@@ -46,7 +46,8 @@ assert_eq!(accepted.text(), "Hello,\nworld");
 ## Requirements
 
 Rust 1.85 or later. The library has no runtime dependencies, and the command,
-which the default `cli` feature builds, parses its arguments with clap.
+which the default `cli` feature builds, parses its arguments with clap. The
+prebuilt command needs neither Rust nor a runtime library.
 
 ## Installation
 
@@ -62,6 +63,43 @@ Install the `verdigram` command:
 ```bash
 cargo install verdigram --locked
 ```
+
+Or install it prebuilt with `cargo binstall verdigram`, or download it from the
+latest release, whose archive for each system holds the command in a folder of
+the archive's name:
+
+| System          | Archive                                       |
+| --------------- | --------------------------------------------- |
+| Linux, x86-64   | `verdigram-x86_64-unknown-linux-musl.tar.gz`  |
+| Linux, arm64    | `verdigram-aarch64-unknown-linux-musl.tar.gz` |
+| macOS, arm64    | `verdigram-aarch64-apple-darwin.tar.gz`       |
+| Windows, x86-64 | `verdigram-x86_64-pc-windows-msvc.zip`        |
+| Windows, arm64  | `verdigram-aarch64-pc-windows-msvc.zip`       |
+
+The Linux commands link musl statically and run on any Linux, Alpine included,
+and the Windows commands link the C runtime statically and run without the
+Visual C++ runtime. On Linux on x86-64:
+
+```console
+$ curl -fsSL https://github.com/theodiv/verdigram/releases/latest/download/verdigram-x86_64-unknown-linux-musl.tar.gz | tar -xzf -
+$ mv verdigram-x86_64-unknown-linux-musl/verdigram ~/.local/bin/
+```
+
+### Uninstall
+
+Installed with `cargo install` or `cargo binstall`:
+
+```console
+$ cargo uninstall verdigram
+```
+
+Downloaded on Linux or macOS:
+
+```console
+$ rm ~/.local/bin/verdigram
+```
+
+On Windows, delete `verdigram.exe` from the folder it was saved in.
 
 ## Quick Start
 
