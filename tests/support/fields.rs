@@ -6,6 +6,10 @@ pub(crate) const TEXT_BYTES_MAX: usize = 1 << 15;
 // (td/telegram/MessageContent.cpp, create_input_message_content()).
 pub(crate) const TEXT_CODE_POINTS_MAX: usize = 4096;
 
+// TDLib's limit on a media's caption
+// (td/telegram/MessageContent.cpp, get_input_message_content()).
+pub(crate) const CAPTION_CODE_POINTS_MAX: usize = 1024;
+
 // Characters TDLib's cleaning drops
 // (td/telegram/misc.cpp, clean_input_string()).
 const DROPPED: [&str; 10] = [
@@ -153,8 +157,9 @@ fn draw_field(random: &mut Random) -> Vec<u8> {
     let mut field = Vec::new();
     match random.below(1000) {
         0..10 => {}
-        10..60 => {
-            let target = TEXT_CODE_POINTS_MAX - 2 + random.below(5);
+        10..110 => {
+            let limit = random.pick(&[TEXT_CODE_POINTS_MAX, CAPTION_CODE_POINTS_MAX]);
+            let target = limit - 2 + random.below(5);
             let mut code_points = 0;
             while code_points < target {
                 let piece = draw_piece(random, &palette);
@@ -162,7 +167,7 @@ fn draw_field(random: &mut Random) -> Vec<u8> {
                 field.extend_from_slice(&piece);
             }
         }
-        60..90 => {
+        110..140 => {
             let target = TEXT_BYTES_MAX - 2 + random.below(5);
             while field.len() < target {
                 field.extend_from_slice(&draw_piece(random, &palette));
@@ -171,7 +176,7 @@ fn draw_field(random: &mut Random) -> Vec<u8> {
                 field.truncate(target);
             }
         }
-        90..95 => {
+        140..145 => {
             while field.len() < 4 * TEXT_BYTES_MAX {
                 field.extend_from_slice(&draw_piece(random, &palette));
             }
@@ -332,6 +337,18 @@ mod tests {
                 fields
                     .iter()
                     .any(|field| count_code_points(field) == TEXT_CODE_POINTS_MAX + 1),
+            ),
+            (
+                "a field at TDLib's limit on a caption",
+                fields
+                    .iter()
+                    .any(|field| count_code_points(field) == CAPTION_CODE_POINTS_MAX),
+            ),
+            (
+                "a field one code point past a caption's limit",
+                fields
+                    .iter()
+                    .any(|field| count_code_points(field) == CAPTION_CODE_POINTS_MAX + 1),
             ),
         ] {
             assert!(found, "{case}");
