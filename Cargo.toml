@@ -17,6 +17,19 @@ categories = [
 include = ["/src/**", "/Cargo.toml", "/README.md", "/LICENSE*"]
 autotests = false
 
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/verdigram-{ target }.tar.gz"
+bin-dir = "verdigram-{ target }/{ bin }{ binary-ext }"
+pkg-fmt = "tgz"
+
+[package.metadata.binstall.overrides.aarch64-pc-windows-msvc]
+pkg-url = "{ repo }/releases/download/v{ version }/verdigram-{ target }.zip"
+pkg-fmt = "zip"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-url = "{ repo }/releases/download/v{ version }/verdigram-{ target }.zip"
+pkg-fmt = "zip"
+
 [features]
 default = ["cli"]
 cli = ["dep:clap"]
@@ -73,3 +86,8 @@ missing_docs = "warn"
 rust_2018_idioms = { level = "warn", priority = -1 }
 unreachable_pub = "warn"
 unsafe_code = "forbid"
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1

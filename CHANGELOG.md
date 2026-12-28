@@ -20,6 +20,14 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `Method::EditEphemeralMessageCaption`, which check each edit's `text` or
   `caption` and the copy's `caption`.
 - Add the edits' and the copy's names to `--method`.
+- Add the prebuilt `verdigram` command to each release, for Linux and Windows on
+  x86-64 and arm64, and macOS on arm64.
+- Add `cargo binstall verdigram`, which installs the prebuilt command.
+
+### Changed
+
+- Build the command with link-time optimization and without symbols, in
+  `cargo install` as in the prebuilt archives.
 
 ## [0.3.0] - 2026-12-27
 
