@@ -14,7 +14,7 @@ categories = [
   "parser-implementations",
   "text-processing",
 ]
-include = ["/src/**", "/Cargo.toml", "/README.md", "/LICENSE*"]
+include = ["/src/**", "!/src/**/tests.rs", "/Cargo.toml", "/README.md", "/LICENSE*"]
 autotests = false
 
 [package.metadata.binstall]
