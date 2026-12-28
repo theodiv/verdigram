@@ -31,6 +31,7 @@ const IN_ORDER_MAX: usize = 16;
 
 #[derive(Clone)]
 struct Drawn {
+    method: &'static str,
     field: Vec<u8>,
     parse_mode: Vec<u8>,
     entities: Entities,
@@ -54,28 +55,24 @@ fn count() -> usize {
     })
 }
 
-fn compare(name: &str, drawn: Vec<Drawn>, seed: u64) {
-    let method: Method = name
-        .parse()
-        .unwrap_or_else(|err| panic!("{name}: {}", report(&err)));
+fn compare(drawn: Vec<Drawn>, seed: u64) {
     let reference = Reference::build().unwrap_or_else(|err| panic!("{}", report(&err)));
-    let answers = answer(&reference, name, &drawn)
-        .unwrap_or_else(|err| panic!("seed {seed}: {}", report(&err)));
+    let answers =
+        answer(&reference, &drawn).unwrap_or_else(|err| panic!("seed {seed}: {}", report(&err)));
 
     let Some(index) = drawn
         .iter()
         .zip(&answers)
-        .position(|(drawn, theirs)| !agrees(&our_answer(method, drawn), theirs, drawn))
+        .position(|(drawn, theirs)| !agrees(&our_answer(drawn), theirs, drawn))
     else {
         return;
     };
     // Numbered from 1, as the reference numbers its requests.
     let number = index + 1;
-    let smallest = shrink(&reference, name, method, drawn[index].clone())
+    let smallest = shrink(&reference, drawn[index].clone())
         .unwrap_or_else(|err| panic!("seed {seed}, request {number}: {}", report(&err)));
-    let ours =
-        our_answer(method, &smallest).map_or_else(|panic| panic, |ours| ours.answer.excerpt());
-    let theirs = match answer(&reference, name, slice::from_ref(&smallest)) {
+    let ours = our_answer(&smallest).map_or_else(|panic| panic, |ours| ours.answer.excerpt());
+    let theirs = match answer(&reference, slice::from_ref(&smallest)) {
         Ok(mut answers) => match answers.pop() {
             Some(Ok(theirs)) => theirs.excerpt(),
             Some(Err(err)) => format!("a line the test cannot read, as {err}"),
@@ -84,8 +81,10 @@ fn compare(name: &str, drawn: Vec<Drawn>, seed: u64) {
         Err(err) => report(&err),
     };
     panic!(
-        "check differs on seed {seed}, request {number}, shrunk to the field {}, the parse \
-         mode {}, and the entities {}: the project gives {ours}, the pinned server {theirs}",
+        "check differs on seed {seed}, request {number}, shrunk to {} with the field {}, the \
+         parse mode {}, and the entities {}: the project gives {ours}, the pinned server \
+         {theirs}",
+        smallest.method,
         shown(&smallest.field),
         shown(&smallest.parse_mode),
         shown(&smallest.entities.bytes())
@@ -94,7 +93,6 @@ fn compare(name: &str, drawn: Vec<Drawn>, seed: u64) {
 
 fn answer(
     reference: &Reference,
-    name: &str,
     drawn: &[Drawn],
 ) -> Result<Vec<Result<Answer, LineError>>, reference::Error> {
     let folder = tempfile::tempdir().expect("a temporary folder");
@@ -103,7 +101,7 @@ fn answer(
         .iter()
         .zip(&entities)
         .map(|(drawn, entities)| reference::Request {
-            method: name,
+            method: drawn.method,
             field: &drawn.field,
             parse_mode: &drawn.parse_mode,
             entities,
@@ -116,7 +114,11 @@ fn answer(
         .collect())
 }
 
-fn our_answer(method: Method, drawn: &Drawn) -> Result<Ours, String> {
+fn our_answer(drawn: &Drawn) -> Result<Ours, String> {
+    let method: Method = drawn
+        .method
+        .parse()
+        .unwrap_or_else(|err| panic!("{}: {}", drawn.method, report(&err)));
     let entities = drawn.entities.bytes();
     // A panic shrinks and fails as a difference does.
     panic::catch_unwind(|| {
@@ -162,10 +164,15 @@ fn agrees(ours: &Result<Ours, String>, theirs: &Result<Answer, LineError>, drawn
 }
 
 // The most entities a sort can hold: those the request lists, or with a parse
-// mode, those its markup can open, which the server reads in their place
-// (telegram-bot-api/Client.cpp, Client::get_formatted_text()).
+// mode and a field to parse, those its markup can open, which the server reads
+// in their place (telegram-bot-api/Client.cpp, Client::get_formatted_text()).
 fn entity_count(drawn: &Drawn) -> usize {
-    match drawn.parse_mode.to_ascii_lowercase().as_slice() {
+    let parse_mode = if drawn.field.is_empty() {
+        Vec::new()
+    } else {
+        drawn.parse_mode.to_ascii_lowercase()
+    };
+    match parse_mode.as_slice() {
         b"html" => html_openers(&drawn.field),
         b"markdownv2" => markdown_v2_openers(&drawn.field),
         b"markdown" => markdown_openers(&drawn.field),
@@ -216,15 +223,12 @@ fn markdown_openers(field: &[u8]) -> usize {
     paired / 2 + single
 }
 
-fn shrink(
-    reference: &Reference,
-    name: &str,
-    method: Method,
-    mut drawn: Drawn,
-) -> Result<Drawn, reference::Error> {
+fn shrink(reference: &Reference, mut drawn: Drawn) -> Result<Drawn, reference::Error> {
+    let method = drawn.method;
     if let Entities::Array { members, space } = &drawn.entities {
         let (field, parse_mode, space) = (drawn.field.clone(), drawn.parse_mode.clone(), *space);
-        drawn = smallest(reference, name, method, members.clone(), |members| Drawn {
+        drawn = smallest(reference, members.clone(), |members| Drawn {
+            method,
             field: field.clone(),
             parse_mode: parse_mode.clone(),
             entities: Entities::Array {
@@ -234,7 +238,8 @@ fn shrink(
         })?;
     }
     let (parse_mode, entities) = (drawn.parse_mode.clone(), drawn.entities.clone());
-    smallest(reference, name, method, drawn.field, |field| Drawn {
+    smallest(reference, drawn.field, |field| Drawn {
+        method,
         field: field.to_vec(),
         parse_mode: parse_mode.clone(),
         entities: entities.clone(),
@@ -243,8 +248,6 @@ fn shrink(
 
 fn smallest<T: Clone>(
     reference: &Reference,
-    name: &str,
-    method: Method,
     mut items: Vec<T>,
     rebuild: impl Fn(&[T]) -> Drawn,
 ) -> Result<Drawn, reference::Error> {
@@ -258,11 +261,11 @@ fn smallest<T: Clone>(
         }
         let mut candidates = without_each_piece(&items, pieces);
         let requests: Vec<Drawn> = candidates.iter().map(|items| rebuild(items)).collect();
-        let answers = answer(reference, name, &requests)?;
+        let answers = answer(reference, &requests)?;
         let smaller = requests
             .iter()
             .zip(&answers)
-            .position(|(request, theirs)| !agrees(&our_answer(method, request), theirs, request));
+            .position(|(request, theirs)| !agrees(&our_answer(request), theirs, request));
         match smaller {
             Some(index) => {
                 items = candidates.swap_remove(index);

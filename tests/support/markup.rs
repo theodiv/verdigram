@@ -1,6 +1,6 @@
 use crate::support::fields::{
-    Class, Random, TEXT_BYTES_MAX, TEXT_CODE_POINTS_MAX, count_code_points, draw_palette,
-    draw_piece,
+    CAPTION_CODE_POINTS_MAX, Class, Random, TEXT_BYTES_MAX, TEXT_CODE_POINTS_MAX,
+    count_code_points, draw_palette, draw_piece,
 };
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -779,8 +779,9 @@ fn draw_field(random: &mut Random, syntax: Syntax) -> Writer {
     let mut writer = Writer::new(syntax, palette, random.below(10) != 0);
     match random.below(1000) {
         0..10 => {}
-        10..60 => {
-            let target = TEXT_CODE_POINTS_MAX - 2 + random.below(5);
+        10..110 => {
+            let limit = random.pick(&[TEXT_CODE_POINTS_MAX, CAPTION_CODE_POINTS_MAX]);
+            let target = limit - 2 + random.below(5);
             while writer.code_points + 256 < target {
                 writer.node(random, 0);
             }
@@ -788,7 +789,7 @@ fn draw_field(random: &mut Random, syntax: Syntax) -> Writer {
                 writer.fill(random);
             }
         }
-        60..90 => {
+        110..140 => {
             let target = TEXT_BYTES_MAX - 2 + random.below(5);
             while writer.out.len() + 1024 < target {
                 writer.node(random, 0);
@@ -800,12 +801,12 @@ fn draw_field(random: &mut Random, syntax: Syntax) -> Writer {
                 writer.out.truncate(target);
             }
         }
-        90..95 => {
+        140..145 => {
             while writer.out.len() < 4 * TEXT_BYTES_MAX {
                 writer.node(random, 0);
             }
         }
-        95..105 => writer.nested_links(random),
+        145..155 => writer.nested_links(random),
         _ => {
             let most = random.pick(&[1, 2, 3, 5, 8, 16, 40, 100]);
             for _ in 0..=random.below(most) {
@@ -1042,6 +1043,18 @@ mod tests {
                 writers
                     .iter()
                     .any(|writer| writer.code_points == TEXT_CODE_POINTS_MAX + 1),
+            ),
+            (
+                "a text at TDLib's limit on a caption",
+                writers
+                    .iter()
+                    .any(|writer| writer.code_points == CAPTION_CODE_POINTS_MAX),
+            ),
+            (
+                "a text one code point past a caption's limit",
+                writers
+                    .iter()
+                    .any(|writer| writer.code_points == CAPTION_CODE_POINTS_MAX + 1),
             ),
         ] {
             assert!(found, "{case}");
