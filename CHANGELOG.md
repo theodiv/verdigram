@@ -28,6 +28,7 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Build the command with link-time optimization and without symbols, in
   `cargo install` as in the prebuilt archives.
+- Leave the unit tests' `tests.rs` files out of the published crate.
 
 ## [0.3.0] - 2026-12-27
 
