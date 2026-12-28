@@ -15,8 +15,7 @@ folder=$2
 mkdir -p "$folder"
 cp LICENSE* "$folder/"
 
-# Windows jq ends each line with a carriage return, unless -b is given.
-manifest=$(cargo metadata --no-deps --format-version 1 --locked | jq -b -r '.packages[] | select(.name == "verdigram") | .manifest_path')
+manifest=$(cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[] | select(.name == "verdigram") | .manifest_path')
 cargo about generate --format json --locked --fail --target "$target" --manifest-path "$manifest" |
-  jq -b -r '.licenses[] | .used_by |= map(select(.crate.source != null)) | select(.used_by != []) | "\(.name), used by \([.used_by[].crate | "\(.name) \(.version)"] | join(", ")):\n\n\(.text)\n"' \
+  jq -r '.licenses[] | .used_by |= map(select(.crate.source != null)) | select(.used_by != []) | "\(.name), used by \([.used_by[].crate | "\(.name) \(.version)"] | join(", ")):\n\n\(.text)\n"' \
   > "$folder/THIRD-PARTY-LICENSES.txt"
