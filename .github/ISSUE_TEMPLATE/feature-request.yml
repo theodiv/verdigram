@@ -15,8 +15,8 @@ body:
         - label: >-
             The feature fits the project's scope: A change belongs here when it
             decides a formatted-text field's verdict as the pinned Bot API
-            server does, or delivers that verdict through the library, the
-            program, or the binding.
+            server does, or delivers that verdict through the library or the
+            program.
           required: true
 
   - type: input
@@ -37,7 +37,6 @@ body:
       options:
         - Library API and verdicts
         - Command-line program
-        - Python package and its native module
         - Bot API server checks, methods, and errors
         - HTML, MarkdownV2, and Markdown parse modes
         - Entity validation, fixing, encoding, and read-back

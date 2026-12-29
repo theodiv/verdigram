@@ -129,8 +129,8 @@ subject on `main`, and must follow
 ```
 
 - Types: `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `ci`, `chore`.
-- Scopes, optional, and none for a `ci` title: `api`, `cli`, `python`, `server`,
-  `markup`, `entities`, `links`, `json`, `text`, `reference`, `pin`.
+- Scopes, optional, and none for a `ci` title: `api`, `cli`, `server`, `markup`,
+  `entities`, `links`, `json`, `text`, `reference`, `pin`.
 - The summary must be imperative and lowercase, with no trailing period.
 - A title must hold at most 68 characters, `<type>(<scope>)` and `!` included,
   and no issue link; `Closes #N` goes on its own line in the description, where

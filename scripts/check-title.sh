@@ -13,7 +13,7 @@ title=$1
 author=${2:-}
 
 types=(feat fix perf refactor docs test ci chore)
-scopes=(api cli python server markup entities links json text reference pin)
+scopes=(api cli server markup entities links json text reference pin)
 limit=68
 form='^([^(!:]*)(\(([^)]*)\))?!?: (.+)$'
 
