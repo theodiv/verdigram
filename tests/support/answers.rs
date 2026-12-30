@@ -405,7 +405,12 @@ mod tests {
             (
                 "keys in another order",
                 br#"{"text":"a","ok":true,"entities":[]}"#,
-                |err| matches!(err, LineError::Keys { keys } if *keys == ["text", "ok", "entities"]),
+                |err| {
+                    matches!(
+                        err,
+                        LineError::Keys { keys } if *keys == ["text", "ok", "entities"]
+                    )
+                },
             ),
             (
                 "a byte after the object",
