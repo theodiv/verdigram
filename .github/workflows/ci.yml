@@ -32,34 +32,49 @@ jobs:
       - name: Install pinned toolchain
         run: rustup toolchain install
 
+      - name: Install just
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b  # v2.91.7
+        with:
+          tool: just@1.60.0
+
+      - name: Read tool pins
+        id: pins
+        run: |
+          {
+            printf "cargo-deny=%s\n" "$(just --evaluate cargo-deny)"
+            printf "cargo-hack=%s\n" "$(just --evaluate cargo-hack)"
+            printf "zizmor=%s\n" "$(just --evaluate zizmor)"
+            printf "shellcheck=%s\n" "$(just --evaluate shellcheck)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Install gate tools
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b  # v2.91.7
+        with:
+          tool: cargo-deny@${{ steps.pins.outputs.cargo-deny }},cargo-hack@${{ steps.pins.outputs.cargo-hack }},zizmor@${{ steps.pins.outputs.zizmor }},shellcheck@${{ steps.pins.outputs.shellcheck }}
+
       - name: Cache build output
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
 
-      - name: Install gate tools
-        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c  # v2.91.3
-        with:
-          tool: cargo-deny@0.22.3,cargo-hack@0.6.48,zizmor@1.33.1,shellcheck@0.12.0
-
       - name: Check Rust formatting
-        run: scripts/gates.sh format
+        run: just format
 
       - name: Lint Rust code
-        run: scripts/gates.sh lint
+        run: just lint
 
       - name: Build documentation without warnings
-        run: scripts/gates.sh docs
+        run: just docs
 
       - name: Audit dependencies, licenses, and sources
-        run: scripts/gates.sh dependencies
+        run: just dependencies
 
       - name: Audit workflow security
-        run: scripts/gates.sh workflows
+        run: just workflows
 
       - name: Lint shell scripts
-        run: scripts/gates.sh scripts
+        run: just scripts
 
       - name: Check build on minimum supported Rust version
-        run: scripts/gates.sh msrv
+        run: just msrv
 
   tests:
     name: Test on ${{ matrix.os }}
@@ -91,7 +106,12 @@ jobs:
       - name: Install pinned toolchain
         run: rustup toolchain install
 
-      - name: Install C++ hash generator
+      - name: Install just
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b  # v2.91.7
+        with:
+          tool: just@1.60.0
+
+      - name: Install gperf
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends gperf
 
@@ -117,11 +137,11 @@ jobs:
         run: touch "$RUNNER_TEMP/reference-restored"
 
       - name: Run unit and integration tests
-        run: scripts/gates.sh tests
+        run: just tests
 
       - name: Run differential tests
         if: runner.os == 'Linux'
-        run: scripts/gates.sh differential
+        run: just differential
 
       - name: Check reference cache key
         if: runner.os == 'Linux' && steps.reference-cache.outputs.cache-hit == 'true'
@@ -141,16 +161,25 @@ jobs:
       - name: Install pinned toolchain
         run: rustup toolchain install
 
+      - name: Install just
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b  # v2.91.7
+        with:
+          tool: just@1.60.0
+
+      - name: Read tool pins
+        id: pins
+        run: printf "cargo-llvm-cov=%s\n" "$(just --evaluate cargo-llvm-cov)" >> "$GITHUB_OUTPUT"
+
+      - name: Install gate tools
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b  # v2.91.7
+        with:
+          tool: cargo-llvm-cov@${{ steps.pins.outputs.cargo-llvm-cov }}
+
       - name: Cache build output
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
 
-      - name: Install gate tools
-        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c  # v2.91.3
-        with:
-          tool: cargo-llvm-cov@0.9.4
-
       - name: Measure test coverage
-        run: scripts/gates.sh coverage
+        run: just coverage
 
   package:
     name: Verify packaged build
@@ -166,8 +195,13 @@ jobs:
       - name: Install pinned toolchain
         run: rustup toolchain install
 
+      - name: Install just
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b  # v2.91.7
+        with:
+          tool: just@1.60.0
+
       - name: Package and build each crate
-        run: scripts/gates.sh package
+        run: just package
 
   semver:
     name: Verify API compatibility
@@ -184,16 +218,25 @@ jobs:
       - name: Install pinned toolchain
         run: rustup toolchain install
 
+      - name: Install just
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b  # v2.91.7
+        with:
+          tool: just@1.60.0
+
+      - name: Read tool pins
+        id: pins
+        run: printf "cargo-semver-checks=%s\n" "$(just --evaluate cargo-semver-checks)" >> "$GITHUB_OUTPUT"
+
+      - name: Install gate tools
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b  # v2.91.7
+        with:
+          tool: cargo-semver-checks@${{ steps.pins.outputs.cargo-semver-checks }}
+
       - name: Cache build output
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
 
-      - name: Install gate tools
-        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c  # v2.91.3
-        with:
-          tool: cargo-semver-checks@0.52.0
-
       - name: Check API changes against last release
-        run: scripts/gates.sh semver
+        run: just semver
 
   all-passed:
     name: Confirm all jobs passed

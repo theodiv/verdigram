@@ -19,21 +19,18 @@ Work from a clone of the repository, since the package on crates.io holds the
 sources alone, without the tests:
 
 ```bash
-rustup toolchain install
-cargo install --locked cargo-deny@0.22.3
-cargo install --locked cargo-hack@0.6.48
-cargo install --locked cargo-llvm-cov@0.9.4
-cargo install --locked cargo-semver-checks@0.52.0
-cargo install --locked zizmor@1.33.1
+cargo install --locked just@1.60.0
+just setup
 ```
 
-`rustup toolchain install` reads `rust-toolchain.toml` and installs the
-toolchain it pins, which every command below runs on, and `cargo install` puts
-each cargo tool in Cargo's own folder of programs, which rustup's setup puts on
-`PATH`. `scripts/gates.sh scripts` runs shellcheck 0.12.0, which Cargo cannot
-build:
-[its release](https://github.com/koalaman/shellcheck/releases/tag/v0.12.0) holds
-an archive for each system, whose `shellcheck` goes on `PATH`.
+`just setup` installs the toolchain `rust-toolchain.toml` pins, which every
+command below runs on, and each tool the justfile pins, through `cargo install`,
+which puts it in Cargo's own folder of programs, on `PATH` through rustup's
+setup. It checks two tools that Cargo cannot build, so each goes on `PATH`
+first: shellcheck 0.12.0, which `just scripts` runs, from
+[its release](https://github.com/koalaman/shellcheck/releases/tag/v0.12.0),
+which holds an archive for each system, and `jq` which the scripts that read the
+crate's version run, from [its releases](https://github.com/jqlang/jq/releases).
 
 The differential tests (`cargo test --test differential -- --ignored`) build or
 run each program they compare with, so they need its toolchain, on Linux.
@@ -63,9 +60,10 @@ there the test fails naming the commit instead.
 
 ## Toolchain
 
-`rust-toolchain.toml` pins the toolchain and its components, and `ci.yml` pins
-each other tool's version, which the setup above installs; a pin moves only
-through a Dependabot pull request or a `chore`. The lints live in `[lints]` of
+`rust-toolchain.toml` pins the toolchain and its components, and the justfile
+pins each tool the gates run, which `just setup` installs and CI reads; `just`
+itself is pinned in the setup above and in `ci.yml`. A pin moves only through a
+Dependabot pull request or a `chore`. The lints live in `[lints]` of
 `Cargo.toml`, the formatter's settings in `rustfmt.toml`, and the supply-chain
 policy in `deny.toml`.
 
@@ -74,22 +72,20 @@ policy in `deny.toml`.
 Every gate must pass in CI; before opening a pull request, run them all:
 
 ```bash
-scripts/gates.sh
+just check
 ```
 
 It runs the gates in turn, prints each gate's command before running it, and
-names each gate that failed once all have run. Named gates run alone, as in
-`scripts/gates.sh lint tests`; the gates are `format`, `lint`, `docs`, `tests`,
-`coverage`, `differential`, `dependencies`, `workflows`, `scripts`, `msrv`,
-`package`, `semver`.
+stops at the first gate that fails. Named gates run alone, as in
+`just lint tests`; the gates are `format`, `lint`, `docs`, `tests`, `coverage`,
+`differential`, `dependencies`, `workflows`, `scripts`, `msrv`, `package`,
+`semver`, and `just --list` shows what each checks. A recipe's lines are its
+commands, which `just --dry-run <recipe>` prints as they would run, so they also
+run by hand, without `just`.
 
-The tests require 90% line coverage, which `scripts/gates.sh coverage` holds
-with `--fail-under-lines 90`. The fixes that format and lint offer:
-
-```bash
-cargo fmt --all
-cargo clippy --fix --workspace --all-targets --all-features --locked
-```
+The tests require 90% line coverage, which `just coverage` holds with
+`--fail-under-lines 90`, and `just fix` applies the fixes that format and lint
+offer.
 
 ## Testing Standards
 
@@ -108,7 +104,7 @@ cargo clippy --fix --workspace --all-targets --all-features --locked
 1. Fork the repository, and create a branch from `main` named
    `<type>/<short-kebab-summary>`.
 2. Keep each pull request to one change, with its tests and its documentation.
-3. Run every gate: `scripts/gates.sh`.
+3. Run every gate: `just check`.
 4. Open the pull request from its template: state the why in its description,
    and mark each item of its checklist once it holds.
 
