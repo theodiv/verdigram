@@ -2,23 +2,32 @@
 #
 # Fails where an ELF program names an interpreter or a shared library, or a
 # Windows program imports a DLL of the C runtime.
-#
-# shellcheck disable=SC1091
 set -euo pipefail
 
-source "$(dirname "$0")/helpers/report.sh"
+cd "$(dirname "$0")/.."
 
-(( $# == 1 )) || usage '<program>'
+if (( $# != 1 )); then
+  printf "Usage: scripts/check-static.sh <program>\n" >&2
+  exit 2
+fi
 program=$1
-[[ -f $program ]] || fail "The program is missing"
+if [[ ! -f $program ]]; then
+  printf "Error: The program is missing\n" >&2
+  exit 1
+fi
 
-root=$(dirname "$0")/..
-sysroot=$(cd "$root" && rustc --print sysroot)
-host=$(cd "$root" && rustc --print host-tuple)
-if command -v cygpath > /dev/null; then sysroot=$(cygpath --unix "$sysroot"); fi
+host=$(rustc --print host-tuple)
+sysroot=$(rustc --print sysroot)
+if command -v cygpath > /dev/null; then
+  sysroot=$(cygpath --unix "$sysroot")
+fi
+
 readobj=$sysroot/lib/rustlib/$host/bin/llvm-readobj
-if [[ -f $readobj.exe ]]; then readobj=$readobj.exe; fi
-[[ -f $readobj ]] || fail "The pinned toolchain lacks llvm-readobj, which its llvm-tools component holds"
+[[ ! -f $readobj.exe ]] || readobj=$readobj.exe
+if [[ ! -f $readobj ]]; then
+  printf "Error: The pinned toolchain lacks llvm-readobj, which its llvm-tools component holds\n" >&2
+  exit 1
+fi
 
 # Reads the program, each line without the carriage return Windows ends it with.
 read_program() {
@@ -27,9 +36,9 @@ read_program() {
 
 print_libraries() {
   if [[ -z $1 ]]; then
-    printf 'library: none\n'
+    printf "library: none\n"
   else
-    while IFS= read -r library; do printf 'library: %s\n' "$library"; done <<< "$1"
+    while IFS= read -r library; do printf "library: %s\n" "$library"; done <<< "$1"
   fi
 }
 
@@ -39,20 +48,23 @@ case $format in
     interpreter=$(read_program --elf-output-style=GNU --program-headers |
       sed -n 's/.*\[Requesting program interpreter: \(.*\)\]$/\1/p')
     libraries=$(read_program --needed-libs | sed -n '/^NeededLibraries \[/,/^\]/s/^  *\([^ ].*\)$/\1/p')
-    printf 'interpreter: %s\n' "${interpreter:-none}"
+    printf "interpreter: %s\n" "${interpreter:-none}"
     print_libraries "$libraries"
     if [[ -n $interpreter || -n $libraries ]]; then
-      fail "The program names an interpreter or a shared library, which the lines above list"
+      printf "Error: The program names an interpreter or a shared library, which the lines above list\n" >&2
+      exit 1
     fi
     ;;
   COFF*)
     libraries=$(read_program --coff-imports | sed -n 's/^ *Name: \(.*\.dll\)$/\1/Ip')
     print_libraries "$libraries"
     if grep -Eiq '^(vcruntime|msvcp|api-ms-win-crt-|ucrtbase)' <<< "$libraries"; then
-      fail "The program imports a DLL of the C runtime, which the lines above list"
+      printf "Error: The program imports a DLL of the C runtime, which the lines above list\n" >&2
+      exit 1
     fi
     ;;
   *)
-    fail "The program is neither an ELF nor a Windows program"
+    printf "Error: The program is neither an ELF nor a Windows program\n" >&2
+    exit 1
     ;;
 esac

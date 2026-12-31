@@ -2,14 +2,16 @@
 #
 # Checks a release before its build, writing the version, and whether it is a
 # release candidate, to $GITHUB_OUTPUT.
-#
-# shellcheck disable=SC1091
 set -euo pipefail
 
-source "$(dirname "$0")/helpers/report.sh"
-source "$(dirname "$0")/helpers/version.sh"
+cd "$(dirname "$0")/.."
 
-version=$(read_version)
+version=$(cargo metadata --no-deps --format-version 1 --locked |
+  jq -r '.packages[] | select(.name == "verdigram") | .version')
+if [[ -z $version ]]; then
+  printf "Error: The workspace holds no package named verdigram\n" >&2
+  exit 1
+fi
 
 # On the runner, the event and its ref say what the run is; anywhere else, the
 # script checks the commit as the tag push of its version would.
@@ -21,36 +23,38 @@ else
   ref=refs/tags/v$version
 fi
 
-problems=()
 case $event in
   push)
     if [[ $ref != "refs/tags/v$version" ]]; then
-      problems+=("The tag does not match the version; the tag must be v$version")
+      printf "Error: The tag is not v%s\n" "$version" >&2
+      exit 1
     fi
     # A release candidate's entries stay under [Unreleased] until the
     # final release.
     if [[ $version != *-rc.* ]] && ! grep -qF "## [$version] - " CHANGELOG.md; then
-      problems+=("CHANGELOG.md holds no section for $version")
+      printf "Error: CHANGELOG.md holds no section for %s\n" "$version" >&2
+      exit 1
     fi
     ;;
   workflow_dispatch)
     if [[ $ref != refs/heads/main ]]; then
-      problems+=("A manual run starts from main")
+      printf "Error: The branch is not main\n" >&2
+      exit 1
     fi
     ;;
   *)
-    problems+=("The run is neither a tag push nor a manual run")
+    printf "Error: The run is neither a tag push nor a manual run\n" >&2
+    exit 1
     ;;
 esac
 
 if ! git merge-base --is-ancestor HEAD origin/main; then
-  problems+=("Commit $(git rev-parse --short HEAD) is not on main")
+  printf "Error: Commit %s is not on main\n" "$(git rev-parse --short HEAD)" >&2
+  exit 1
 fi
-
-(( ${#problems[@]} == 0 )) || fail "${problems[@]}"
 
 [[ $version == *-rc.* ]] && prerelease=true || prerelease=false
 {
-  printf 'version=%s\n' "$version"
-  printf 'prerelease=%s\n' "$prerelease"
+  printf "version=%s\n" "$version"
+  printf "prerelease=%s\n" "$prerelease"
 } >> "${GITHUB_OUTPUT:-/dev/stdout}"

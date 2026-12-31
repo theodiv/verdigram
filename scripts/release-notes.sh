@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 #
 # Prints a release's notes from CHANGELOG.md.
-#
-# shellcheck disable=SC1091
 set -euo pipefail
 
-source "$(dirname "$0")/helpers/report.sh"
+cd "$(dirname "$0")/.."
 
-(( $# == 1 )) || usage '<version>'
+if (( $# != 1 )); then
+  printf "Usage: scripts/release-notes.sh <version>\n" >&2
+  exit 2
+fi
 version=$1
 
 # A release candidate's entries stay under [Unreleased] until the final release.
@@ -31,5 +32,8 @@ notes=$(awk -v heading="## [$section]" '
 ' CHANGELOG.md)
 
 [[ $section == Unreleased ]] && place='[Unreleased]' || place="the version's heading"
-[[ -n $notes ]] || fail "CHANGELOG.md holds no entries under $place"
-printf '%s\n' "$notes"
+if [[ -z $notes ]]; then
+  printf "Error: CHANGELOG.md holds no entries under %s\n" "$place" >&2
+  exit 1
+fi
+printf "%s\n" "$notes"

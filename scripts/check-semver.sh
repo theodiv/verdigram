@@ -2,24 +2,27 @@
 #
 # Checks the API against the last release's tag, failing a change that breaks it
 # in a release whose version allows no break.
-#
-# shellcheck disable=SC1091
 set -euo pipefail
 
-source "$(dirname "$0")/helpers/report.sh"
-source "$(dirname "$0")/helpers/version.sh"
+cd "$(dirname "$0")/.."
 
 # The suffix sorts a release candidate before its final release.
 last=$(git -c versionsort.suffix=- for-each-ref --count=1 \
   --sort=-version:refname --format='%(refname:short)' 'refs/tags/v*')
 if [[ -z $last ]]; then
-  printf 'No release yet, so nothing to compare\n'
+  printf "No release yet, so nothing to compare\n"
   exit 0
 fi
 
-version=$(read_version)
+version=$(cargo metadata --no-deps --format-version 1 --locked |
+  jq -r '.packages[] | select(.name == "verdigram") | .version')
+if [[ -z $version ]]; then
+  printf "Error: The workspace holds no package named verdigram\n" >&2
+  exit 1
+fi
+
 if [[ v$version == "$last" ]]; then
-  printf 'Version %s is still the last release, so nothing to compare\n' "$version"
+  printf "Version %s is still the last release, so nothing to compare\n" "$version"
   exit 0
 fi
 

@@ -2,13 +2,14 @@
 #
 # Collects the license texts of a binary's archive for a target into the folder
 # the arguments name.
-#
-# shellcheck disable=SC1091
 set -euo pipefail
 
-source "$(dirname "$0")/helpers/report.sh"
+cd "$(dirname "$0")/.."
 
-(( $# == 2 )) || usage '<target> <folder>'
+if (( $# != 2 )); then
+  printf "Usage: scripts/collect-licenses.sh <target> <folder>\n" >&2
+  exit 2
+fi
 target=$1
 folder=$2
 
