@@ -29,7 +29,12 @@ jobs:
       - name: Install pinned toolchain
         run: rustup toolchain install
 
-      - name: Install C++ hash generator
+      - name: Install just
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b  # v2.91.7
+        with:
+          tool: just@1.60.0
+
+      - name: Install gperf
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends gperf
 
       - name: Hash reference build inputs
@@ -51,7 +56,7 @@ jobs:
         run: touch "$RUNNER_TEMP/reference-restored"
 
       - name: Run differential tests on seed ${{ github.run_id }}
-        run: DIFFERENTIAL_SEED="$GITHUB_RUN_ID" DIFFERENTIAL_COUNT=410000 scripts/gates.sh differential
+        run: DIFFERENTIAL_SEED="$GITHUB_RUN_ID" DIFFERENTIAL_COUNT=410000 just differential
 
       - name: Check reference cache key
         if: steps.reference-cache.outputs.cache-hit == 'true'
