@@ -116,7 +116,7 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: |
           program=target/$TARGET/release/verdigram
-          if [[ -f $program.exe ]]; then program=$program.exe; fi
+          [[ ! -f $program.exe ]] || program=$program.exe
           scripts/check-static.sh "$program"
 
       - name: Run binary smoke tests
@@ -144,7 +144,7 @@ jobs:
         run: |
           scripts/collect-licenses.sh "$TARGET" "archive/$ASSET"
           program=target/$TARGET/release/verdigram
-          if [[ -f $program.exe ]]; then program=$program.exe; fi
+          [[ ! -f $program.exe ]] || program=$program.exe
           cp "$program" "archive/$ASSET/"
 
       - name: Pack archive

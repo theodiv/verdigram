@@ -2,7 +2,6 @@
 #
 # Checks a pull request's title against the commit convention.
 set -euo pipefail
-
 cd "$(dirname "$0")/.."
 
 if (( $# != 1 && $# != 2 )); then
@@ -12,8 +11,8 @@ fi
 title=$1
 author=${2:-}
 
-types=' feat fix perf refactor docs test ci chore '
-scopes=' api cli server markup entities links json text reference pin '
+types=(feat fix perf refactor docs test ci chore)
+scopes=(api cli server markup entities links json text reference pin)
 form='^([^ (!:]*)(\(([^ )]*)\))?!?: (.+)$'
 
 problems=()
@@ -23,13 +22,13 @@ if [[ $title =~ $form ]]; then
   scope=${BASH_REMATCH[3]}
   summary=${BASH_REMATCH[4]}
 
-  if [[ $types != *" $type "* ]]; then
-    problems+=("The type is not one of feat, fix, perf, refactor, docs, test, ci, chore")
+  if [[ " ${types[*]} " != *" $type "* ]]; then
+    problems+=("The type is not one of: ${types[*]}")
   fi
   if [[ -n $scoped && $type == ci ]]; then
-    problems+=("The ci title has a scope")
-  elif [[ -n $scoped && $scopes != *" $scope "* ]]; then
-    problems+=("The scope is not one of api, cli, server, markup, entities, links, json, text, reference, pin")
+    problems+=("The ci title holds a scope")
+  elif [[ -n $scoped && " ${scopes[*]} " != *" $scope "* ]]; then
+    problems+=("The scope is not one of: ${scopes[*]}")
   fi
   if [[ $summary == [[:upper:]]* ]]; then
     problems+=("The summary starts with an uppercase letter")

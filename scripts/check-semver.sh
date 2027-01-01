@@ -3,7 +3,6 @@
 # Checks the API against the last release's tag, failing a change that breaks it
 # in a release whose version allows no break.
 set -euo pipefail
-
 cd "$(dirname "$0")/.."
 
 # The suffix sorts a release candidate before its final release.
@@ -14,8 +13,8 @@ if [[ -z $last ]]; then
   exit 0
 fi
 
-version=$(cargo metadata --no-deps --format-version 1 --locked |
-  jq -r '.packages[] | select(.name == "verdigram") | .version')
+metadata=$(cargo metadata --no-deps --format-version 1 --locked)
+version=$(jq -r '.packages[] | select(.name == "verdigram") | .version' <<< "$metadata")
 if [[ -z $version ]]; then
   printf "Error: The workspace holds no package named verdigram\n" >&2
   exit 1
@@ -26,15 +25,21 @@ if [[ v$version == "$last" ]]; then
   exit 0
 fi
 
+published=$(jq -r '.packages[] | select(.publish != []) | [.name, .manifest_path] | @tsv' <<< "$metadata")
+if [[ -z $published ]]; then
+  printf "Error: The workspace holds no package that publishes\n" >&2
+  exit 1
+fi
+
 # Each package that publishes and whose manifest the last release holds, since
 # one the last release lacks has no API to compare with.
-metadata=$(cargo metadata --no-deps --format-version 1 --locked)
 root=$(jq -r '.workspace_root' <<< "$metadata")
+
 packages=()
 while IFS=$'\t' read -r name manifest; do
   if git cat-file -e "$last:${manifest#"$root"/}" 2> /dev/null; then
     packages+=(--package "$name")
   fi
-done < <(jq -r '.packages[] | select(.publish != []) | [.name, .manifest_path] | @tsv' <<< "$metadata")
+done <<< "$published"
 
 cargo semver-checks --baseline-rev "$last" "${packages[@]}"

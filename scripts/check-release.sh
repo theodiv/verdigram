@@ -3,14 +3,18 @@
 # Checks a release before its build, writing the version, and whether it is a
 # release candidate, to $GITHUB_OUTPUT.
 set -euo pipefail
-
 cd "$(dirname "$0")/.."
 
-version=$(cargo metadata --no-deps --format-version 1 --locked |
-  jq -r '.packages[] | select(.name == "verdigram") | .version')
+metadata=$(cargo metadata --no-deps --format-version 1 --locked)
+version=$(jq -r '.packages[] | select(.name == "verdigram") | .version' <<< "$metadata")
 if [[ -z $version ]]; then
   printf "Error: The workspace holds no package named verdigram\n" >&2
   exit 1
+fi
+
+prerelease=false
+if [[ $version == *-rc.* ]]; then
+  prerelease=true
 fi
 
 # On the runner, the event and its ref say what the run is; anywhere else, the
@@ -31,7 +35,7 @@ case $event in
     fi
     # A release candidate's entries stay under [Unreleased] until the
     # final release.
-    if [[ $version != *-rc.* ]] && ! grep -qF "## [$version] - " CHANGELOG.md; then
+    if [[ $prerelease == false ]] && ! grep -qF "## [$version] - " CHANGELOG.md; then
       printf "Error: CHANGELOG.md holds no section for %s\n" "$version" >&2
       exit 1
     fi
@@ -53,7 +57,6 @@ if ! git merge-base --is-ancestor HEAD origin/main; then
   exit 1
 fi
 
-[[ $version == *-rc.* ]] && prerelease=true || prerelease=false
 {
   printf "version=%s\n" "$version"
   printf "prerelease=%s\n" "$prerelease"

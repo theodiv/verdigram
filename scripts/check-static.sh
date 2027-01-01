@@ -3,7 +3,6 @@
 # Fails where an ELF program names an interpreter or a shared library, or a
 # Windows program imports a DLL of the C runtime.
 set -euo pipefail
-
 cd "$(dirname "$0")/.."
 
 if (( $# != 1 )); then
@@ -11,8 +10,12 @@ if (( $# != 1 )); then
   exit 2
 fi
 program=$1
+if [[ $program == *[![:print:]]* ]]; then
+  printf "Error: The program's path holds a character that is not printable\n" >&2
+  exit 1
+fi
 if [[ ! -f $program ]]; then
-  printf "Error: The program is missing\n" >&2
+  printf "Error: The program %s is missing\n" "$program" >&2
   exit 1
 fi
 
@@ -23,9 +26,11 @@ if command -v cygpath > /dev/null; then
 fi
 
 readobj=$sysroot/lib/rustlib/$host/bin/llvm-readobj
-[[ ! -f $readobj.exe ]] || readobj=$readobj.exe
+if [[ -f $readobj.exe ]]; then
+  readobj=$readobj.exe
+fi
 if [[ ! -f $readobj ]]; then
-  printf "Error: The pinned toolchain lacks llvm-readobj, which its llvm-tools component holds\n" >&2
+  printf "Error: The toolchain lacks llvm-readobj, which llvm-tools holds\n" >&2
   exit 1
 fi
 
@@ -35,11 +40,10 @@ read_program() {
 }
 
 print_libraries() {
-  if [[ -z $1 ]]; then
-    printf "library: none\n"
-  else
-    while IFS= read -r library; do printf "library: %s\n" "$library"; done <<< "$1"
-  fi
+  local library
+  while IFS= read -r library; do
+    printf "library: %s\n" "$library"
+  done <<< "${1:-none}"
 }
 
 format=$(read_program --file-headers | sed -n 's/^Format: //p')
@@ -51,7 +55,7 @@ case $format in
     printf "interpreter: %s\n" "${interpreter:-none}"
     print_libraries "$libraries"
     if [[ -n $interpreter || -n $libraries ]]; then
-      printf "Error: The program names an interpreter or a shared library, which the lines above list\n" >&2
+      printf "Error: The program names an interpreter or a shared library\n" >&2
       exit 1
     fi
     ;;
@@ -59,7 +63,7 @@ case $format in
     libraries=$(read_program --coff-imports | sed -n 's/^ *Name: \(.*\.dll\)$/\1/Ip')
     print_libraries "$libraries"
     if grep -Eiq '^(vcruntime|msvcp|api-ms-win-crt-|ucrtbase)' <<< "$libraries"; then
-      printf "Error: The program imports a DLL of the C runtime, which the lines above list\n" >&2
+      printf "Error: The program imports a DLL of the C runtime\n" >&2
       exit 1
     fi
     ;;
