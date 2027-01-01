@@ -33,7 +33,7 @@ jobs:
         run: rustup toolchain install
 
       - name: Install just
-        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b  # v2.91.7
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87  # v2.91.8
         with:
           tool: just@1.60.0
 
@@ -48,7 +48,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Install gate tools
-        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b  # v2.91.7
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87  # v2.91.8
         with:
           tool: cargo-deny@${{ steps.pins.outputs.cargo-deny }},cargo-hack@${{ steps.pins.outputs.cargo-hack }},zizmor@${{ steps.pins.outputs.zizmor }},shellcheck@${{ steps.pins.outputs.shellcheck }}
 
@@ -107,7 +107,7 @@ jobs:
         run: rustup toolchain install
 
       - name: Install just
-        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b  # v2.91.7
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87  # v2.91.8
         with:
           tool: just@1.60.0
 
@@ -162,7 +162,7 @@ jobs:
         run: rustup toolchain install
 
       - name: Install just
-        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b  # v2.91.7
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87  # v2.91.8
         with:
           tool: just@1.60.0
 
@@ -171,7 +171,7 @@ jobs:
         run: printf "cargo-llvm-cov=%s\n" "$(just --evaluate cargo-llvm-cov)" >> "$GITHUB_OUTPUT"
 
       - name: Install gate tools
-        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b  # v2.91.7
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87  # v2.91.8
         with:
           tool: cargo-llvm-cov@${{ steps.pins.outputs.cargo-llvm-cov }}
 
@@ -196,7 +196,7 @@ jobs:
         run: rustup toolchain install
 
       - name: Install just
-        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b  # v2.91.7
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87  # v2.91.8
         with:
           tool: just@1.60.0
 
@@ -219,7 +219,7 @@ jobs:
         run: rustup toolchain install
 
       - name: Install just
-        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b  # v2.91.7
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87  # v2.91.8
         with:
           tool: just@1.60.0
 
@@ -228,7 +228,7 @@ jobs:
         run: printf "cargo-semver-checks=%s\n" "$(just --evaluate cargo-semver-checks)" >> "$GITHUB_OUTPUT"
 
       - name: Install gate tools
-        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b  # v2.91.7
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87  # v2.91.8
         with:
           tool: cargo-semver-checks@${{ steps.pins.outputs.cargo-semver-checks }}
 
