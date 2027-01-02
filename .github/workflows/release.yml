@@ -66,9 +66,11 @@ jobs:
           - asset: verdigram-x86_64-unknown-linux-musl
             os: ubuntu-24.04
             target: x86_64-unknown-linux-musl
+            rustflags: -C target-feature=+crt-static
           - asset: verdigram-aarch64-unknown-linux-musl
             os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
+            rustflags: -C target-feature=+crt-static
           - asset: verdigram-aarch64-apple-darwin
             os: macos-15
             target: aarch64-apple-darwin
@@ -94,7 +96,7 @@ jobs:
       - name: Install pinned toolchain
         run: rustup toolchain install
 
-      - name: Add build target
+      - name: Install target standard library
         env:
           TARGET: ${{ matrix.target }}
         run: rustup target add "$TARGET"
@@ -104,7 +106,7 @@ jobs:
         with:
           tool: cargo-about@0.9.3
 
-      - name: Build binary
+      - name: Compile binary
         env:
           RUSTFLAGS: ${{ matrix.rustflags }}
           TARGET: ${{ matrix.target }}
@@ -126,16 +128,21 @@ jobs:
           export PATH="$PWD/target/$TARGET/release:$PATH"
           verdigram --version
           verdigram --help
-          printf '<b>bold</b>' | verdigram --method sendMessage --parse-mode HTML
+          printf "<b>bold</b>" | verdigram --method sendMessage --parse-mode HTML
 
-      - name: Run binary in Alpine
+      - name: Run binary smoke tests in Alpine
         if: runner.os == 'Linux'
         env:
           TARGET: ${{ matrix.target }}
         run: |
-          docker run --rm --volume "$PWD/target/$TARGET/release/verdigram:/usr/local/bin/verdigram:ro" \
+          docker run --rm --interactive --volume "$PWD:/work" --workdir /work \
+            --volume "$PWD/target/$TARGET/release/verdigram:/usr/local/bin/verdigram:ro" \
             alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e \
-            sh -c "printf '<b>bold</b>' | verdigram --method sendMessage --parse-mode HTML"
+            sh -e <<'EOF'
+          verdigram --version
+          verdigram --help
+          printf "<b>bold</b>" | verdigram --method sendMessage --parse-mode HTML
+          EOF
 
       - name: Collect license texts
         env:

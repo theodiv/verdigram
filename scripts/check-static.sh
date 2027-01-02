@@ -61,6 +61,10 @@ case $format in
     ;;
   COFF*)
     libraries=$(read_program --coff-imports | sed -n 's/^ *Name: \(.*\.dll\)$/\1/Ip')
+    if [[ -z $libraries ]]; then
+      printf "Error: llvm-readobj lists no DLL that the program imports\n" >&2
+      exit 1
+    fi
     print_libraries "$libraries"
     if grep -Eiq '^(vcruntime|msvcp|api-ms-win-crt-|ucrtbase)' <<< "$libraries"; then
       printf "Error: The program imports a DLL of the C runtime\n" >&2
