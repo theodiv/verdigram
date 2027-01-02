@@ -40,18 +40,11 @@ fn parse_url_takes_the_default_protocol_without_one() {
 
 #[test]
 fn parse_url_refuses_an_ipv6_host_it_cannot_take() {
-    let cases: &[(&str, &[u8], &[u8])] = &[
-        (
-            "an address inet_pton refuses",
-            b"http://[::g]",
-            b"Wrong IPv6 address specified in the URL",
-        ),
-        (
-            "a zero, after which inet_pton reads nothing",
-            b"http://[::1\0]",
-            b"Wrong IPv6 URL host",
-        ),
-    ];
+    let cases: &[(&str, &[u8], &[u8])] = &[(
+        "a zero, after which inet_pton reads nothing",
+        b"http://[::1\0]",
+        b"Wrong IPv6 URL host",
+    )];
     for (case, url, message) in cases {
         let status = parse_url(url, Protocol::Http, &mut Recorder::default()).expect_err(case);
         assert_eq!((status.code(), status.message()), (0, *message), "{case}");

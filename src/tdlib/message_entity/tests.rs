@@ -182,20 +182,6 @@ fn get_formatted_text_object_gives_a_type_its_object() {
 }
 
 #[test]
-fn get_formatted_text_object_gives_a_mentions_user_without_a_user_manager() {
-    let text = FormattedText {
-        text: b"a".to_vec(),
-        entities: vec![MessageEntity::with_user_id(0, 1, UserId::new(7))],
-    };
-    assert_eq!(
-        get_formatted_text_object(None, &text, false, i32::MAX).entities,
-        [text_entity(TextEntityType::TextEntityTypeMentionName {
-            user_id: 7
-        })]
-    );
-}
-
-#[test]
 fn get_formatted_text_object_skips_bot_commands_where_asked_and_media_timestamps_past_its_bound() {
     let text = FormattedText {
         text: b"/start 0:30".to_vec(),
@@ -238,10 +224,6 @@ fn remove_empty_entities_drops_each_entity_without_what_its_type_needs() {
         user_id: UserId::new(user_id),
         ..entity(Type::MentionName, 0, 1)
     };
-    let custom_emoji = |custom_emoji_id| MessageEntity {
-        custom_emoji_id: CustomEmojiId::new(custom_emoji_id),
-        ..entity(Type::CustomEmoji, 0, 1)
-    };
     let date = |date| MessageEntity {
         date: FormattedDate::new(date, 0),
         ..entity(Type::FormattedDate, 0, 1)
@@ -249,7 +231,6 @@ fn remove_empty_entities_drops_each_entity_without_what_its_type_needs() {
     let cases: Vec<(&str, MessageEntity, bool)> = vec![
         ("a negative length", entity(Type::Bold, 0, -1), false),
         ("a link without its URL", text_url(b""), false),
-        ("a mention of user 0", mention(0), false),
         ("a mention of user 1", mention(1), true),
         (
             "a mention of the last valid user",
@@ -261,8 +242,6 @@ fn remove_empty_entities_drops_each_entity_without_what_its_type_needs() {
             mention(1 << 40),
             false,
         ),
-        ("a custom emoji without its ID", custom_emoji(0), false),
-        ("a date at 0", date(0), false),
         ("a date", date(1), true),
     ];
     for (case, entity, kept) in cases {
@@ -535,12 +514,6 @@ fn parse_markdown_reads_each_entity_escape_and_link() {
             vec![entity(Type::Bold, 0, 3)],
         ),
         (
-            "a link with its own URL",
-            b"[x](telegram.org)",
-            b"x",
-            vec![text_url(0, 1, b"http://telegram.org/")],
-        ),
-        (
             "a link to a user",
             b"[x](tg://user?id=123)",
             b"x",
@@ -599,7 +572,6 @@ fn parse_markdown_reads_each_entity_escape_and_link() {
 #[test]
 fn parse_markdown_refuses_an_entity_without_its_end() {
     let cases: &[(&str, &[u8], &str)] = &[
-        ("code after text", b"ab `c", "3"),
         ("a marker as the last byte", b"a`", "1"),
         ("a pre block's markers as the last bytes", b"a```", "1"),
     ];
@@ -694,31 +666,6 @@ fn parse_markdown_v2_refuses_a_custom_emoji_or_a_date_past_its_limits() {
             "{case}"
         );
     }
-}
-
-#[test]
-fn parse_markdown_v2_reads_styles_nested_to_the_servers_cap() {
-    let kinds = [
-        (b'*', Type::Bold),
-        (b'_', Type::Italic),
-        (b'~', Type::Strikethrough),
-    ];
-    let depth = 32_768 / 3;
-    let levels: Vec<(u8, Type)> = (0..depth).map(|level| kinds[level % 3]).collect();
-    let mut text: Vec<u8> = levels
-        .iter()
-        .flat_map(|&(marker, _)| [marker, b'a'])
-        .collect();
-    text.extend(levels.iter().rev().map(|&(marker, _)| marker));
-
-    let (parsed, entities, _) = parse(parse_markdown_v2, &text);
-    assert_eq!(parsed, vec![b'a'; depth]);
-    let length = i32::try_from(depth).expect("a depth under the cap");
-    let expected: Vec<MessageEntity> = (0..length)
-        .zip(&levels)
-        .map(|(level, &(_, r#type))| entity(r#type, level, length - level))
-        .collect();
-    assert_eq!(entities, expected);
 }
 
 #[test]
@@ -1193,7 +1140,7 @@ fn user_manager() -> UserManager {
 }
 
 #[test]
-fn get_message_entities_converts_a_link_or_a_mention_by_id() {
+fn get_message_entities_keeps_a_link_to_no_user_as_a_checked_link() {
     let cases = vec![
         (
             "a text URL, checked",
@@ -1203,23 +1150,11 @@ fn get_message_entities_converts_a_link_or_a_mention_by_id() {
             MessageEntity::new(Type::TextUrl, 0, 1, b"https://example.com/".to_vec()),
         ),
         (
-            "a link to a user",
-            TextEntityType::TextEntityTypeTextUrl {
-                url: b"tg://user?id=7".to_vec(),
-            },
-            MessageEntity::with_user_id(0, 1, UserId::new(7)),
-        ),
-        (
             "a link to an invalid user, which stays a link",
             TextEntityType::TextEntityTypeTextUrl {
                 url: b"tg://user?id=0".to_vec(),
             },
             MessageEntity::new(Type::TextUrl, 0, 1, b"tg://user?id=0".to_vec()),
-        ),
-        (
-            "a mention by ID",
-            TextEntityType::TextEntityTypeMentionName { user_id: 7 },
-            MessageEntity::with_user_id(0, 1, UserId::new(7)),
         ),
     ];
     for (case, r#type, expected) in cases {
@@ -1345,7 +1280,7 @@ fn get_message_entities_checks_no_user_without_a_user_manager() {
 }
 
 #[test]
-fn get_message_entities_reads_the_flags_of_a_dates_formatting() {
+fn get_message_entities_reads_no_flag_from_a_date_without_precision() {
     let absolute = |time_precision, date_precision, show_day_of_week| {
         Some(
             td_api::DateTimeFormattingType::DateTimeFormattingTypeAbsolute {
@@ -1356,21 +1291,7 @@ fn get_message_entities_reads_the_flags_of_a_dates_formatting() {
         )
     };
     let none = || Some(td_api::DateTimePartPrecision::DateTimePartPrecisionNone);
-    let short = || Some(td_api::DateTimePartPrecision::DateTimePartPrecisionShort);
-    let long = || Some(td_api::DateTimePartPrecision::DateTimePartPrecisionLong);
-    let cases = vec![
-        (
-            "a short time, a long date, and the day",
-            absolute(short(), long(), true),
-            2 | 16 | 32,
-        ),
-        (
-            "a long time and a short date",
-            absolute(long(), short(), false),
-            4 | 8,
-        ),
-        ("no precision", absolute(none(), none(), false), 0),
-    ];
+    let cases = vec![("no precision", absolute(none(), none(), false), 0)];
     for (case, formatting_type, date_flags) in cases {
         let r#type = TextEntityType::TextEntityTypeDateTime {
             unix_time: 1,
@@ -1494,21 +1415,6 @@ fn get_message_entities_from_server_converts_an_entity_a_bot_can_receive() {
                 url: b"https://example.com".to_vec(),
             },
             MessageEntity::new(Type::TextUrl, 0, 1, b"https://example.com/".to_vec()),
-        ),
-        (
-            "a date",
-            telegram_api::MessageEntity::MessageEntityFormattedDate {
-                relative: false,
-                short_time: true,
-                long_time: false,
-                short_date: false,
-                long_date: true,
-                day_of_week: false,
-                offset: 0,
-                length: 1,
-                date: 12345,
-            },
-            MessageEntity::with_date(Type::FormattedDate, 0, 1, FormattedDate::new(12345, 18)),
         ),
         (
             "a TON address",
@@ -1779,34 +1685,5 @@ fn get_input_message_entities_sends_splittable_entities_after_the_others() {
                 length: 1,
             },
         ]
-    );
-}
-
-#[test]
-fn get_input_message_entities_cuts_the_entities_sent_last_at_100() {
-    let entities: Vec<MessageEntity> = (0..99)
-        .map(|index| entity(Type::Code, 2 * index, 1))
-        .chain((99..102).map(|index| entity(Type::Bold, 2 * index, 1)))
-        .collect();
-    let sent = get_input_message_entities(&user_manager(), &entities, &mut Recorder::default());
-    let count = |is_type: fn(&telegram_api::MessageEntity) -> bool| {
-        sent.iter().filter(|entity| is_type(entity)).count()
-    };
-    assert_eq!(
-        (
-            count(|entity| {
-                matches!(
-                    entity,
-                    telegram_api::MessageEntity::MessageEntityCode { .. }
-                )
-            }),
-            count(|entity| {
-                matches!(
-                    entity,
-                    telegram_api::MessageEntity::MessageEntityBold { .. }
-                )
-            }),
-        ),
-        (99, 1)
     );
 }

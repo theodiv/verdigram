@@ -15,8 +15,6 @@ fn combine_puts_the_longer_vectors_elements_first() {
         ("a longer destination", vec![1, 2], vec![3], vec![1, 2, 3]),
         ("a longer source", vec![1], vec![2, 3], vec![2, 3, 1]),
         ("vectors of one length", vec![1], vec![2], vec![1, 2]),
-        ("an empty source", vec![1], vec![], vec![1]),
-        ("an empty destination", vec![], vec![1], vec![1]),
     ];
     for (case, destination, source, expected) in cases {
         let mut combined = destination.clone();

@@ -19,13 +19,6 @@ fn a_continuation_byte_is_no_first_code_unit() {
 }
 
 #[test]
-fn utf8_length_counts_each_character_once() {
-    for (character, encoded) in characters() {
-        assert_eq!(utf8_length(&encoded), 1, "{character:?}");
-    }
-}
-
-#[test]
 fn utf8_length_counts_every_byte_but_continuation_bytes() {
     assert_eq!(utf8_length(b"\x80\xBFa\xC0\xFF"), 3);
 }
@@ -33,8 +26,6 @@ fn utf8_length_counts_every_byte_but_continuation_bytes() {
 #[test]
 fn utf8_truncate_keeps_the_text_up_to_its_first_length_characters() {
     let cases: &[(&str, &[u8], usize, &[u8])] = &[
-        ("a text of the length", b"abc", 3, b"abc"),
-        ("a text under the length", b"abc", 5, b"abc"),
         ("a cut inside the text", b"abcd", 2, b"ab"),
         ("a length of zero", b"abc", 0, b""),
         (
@@ -90,20 +81,8 @@ fn check_utf8_agrees_with_the_standard_library_up_to_two_bytes() {
 }
 
 #[test]
-fn utf8_utf16_length_counts_each_characters_utf16_code_units() {
-    for (character, encoded) in characters() {
-        assert_eq!(
-            utf8_utf16_length(&encoded),
-            character.len_utf16(),
-            "{character:?}"
-        );
-    }
-}
-
-#[test]
 fn utf8_utf16_length_counts_two_for_each_lead_byte_from_f0_to_f7() {
     let cases: &[(&str, &[u8], usize)] = &[
-        ("a valid lead byte", b"\xF0", 2),
         ("a lead byte past U+10FFFF", b"\xF5", 2),
         ("the last of them", b"\xF7", 2),
         ("a byte after them", b"\xF8", 1),

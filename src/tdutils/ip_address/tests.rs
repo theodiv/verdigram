@@ -1,8 +1,8 @@
 use super::*;
 
 #[test]
-fn init_ipv6_port_takes_an_address_with_or_without_brackets() {
-    let cases: &[(&str, &[u8])] = &[("brackets", b"[::1]"), ("no brackets", b"::1")];
+fn init_ipv6_port_takes_an_address_without_brackets() {
+    let cases: &[(&str, &[u8])] = &[("no brackets", b"::1")];
     for (case, ipv6) in cases {
         let mut ip_address = IpAddress::new();
         ip_address

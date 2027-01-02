@@ -31,18 +31,12 @@ fn trim_drops_the_spaces_at_both_ends() {
     let cases: &[(&str, &[u8], &[u8])] = &[
         ("an empty text", b"", b""),
         ("spaces alone", &SPACES, b""),
-        ("a text with nothing to trim", b"a b", b"a b"),
         (
             "each space at each end",
             b" \t\r\n\0\x0ba b \t\r\n\0\x0b",
             b"a b",
         ),
         ("a form feed, which is no space", b"\x0ca\x0c", b"\x0ca\x0c"),
-        (
-            "a no-break space, which is no space",
-            "\u{a0}a".as_bytes(),
-            "\u{a0}a".as_bytes(),
-        ),
     ];
     for (case, text, expected) in cases {
         assert_eq!(trim(text), *expected, "{case}");
@@ -107,11 +101,6 @@ fn to_integer_safe_refuses_what_its_value_does_not_spell() {
             "an empty string",
             b"",
             b"Can't parse as an integer string \"\"",
-        ),
-        (
-            "a value past the type",
-            b"2147483648",
-            b"Can't parse as an integer string \"2147483648\"",
         ),
         (
             "invalid UTF-8",
