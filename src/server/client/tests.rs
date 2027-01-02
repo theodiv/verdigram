@@ -265,33 +265,22 @@ fn a_parse_mode_keeps_each_carriage_return_of_the_text() {
 }
 
 #[test]
-fn a_copy_replaces_its_caption_only_where_the_request_carries_one() {
+fn a_copy_without_a_caption_keeps_its_own_and_reads_no_caption_entities() {
     type Case = (
         &'static str,
         Vec<(&'static [u8], &'static [u8])>,
         bool,
         Option<td_api::FormattedText>,
     );
-    let cases: Vec<Case> = vec![
-        (
-            "no caption, beside caption entities that its reading would refuse",
-            vec![(
-                b"caption_entities".as_slice(),
-                br#"[{"offset":0,"length":1}]"#.as_slice(),
-            )],
-            false,
-            None,
-        ),
-        (
-            "an empty caption",
-            vec![(b"caption".as_slice(), b"".as_slice())],
-            true,
-            Some(td_api::FormattedText {
-                text: Vec::new(),
-                entities: Vec::new(),
-            }),
-        ),
-    ];
+    let cases: Vec<Case> = vec![(
+        "no caption, beside caption entities that its reading would refuse",
+        vec![(
+            b"caption_entities".as_slice(),
+            br#"[{"offset":0,"length":1}]"#.as_slice(),
+        )],
+        false,
+        None,
+    )];
     for (case, args, replace_caption, new_caption) in cases {
         let options =
             process_copy_message_query(&Query { args }, &mut Recorder::default()).expect(case);

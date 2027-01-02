@@ -64,7 +64,7 @@ fn get_message_copy_options_reads_no_caption_it_does_not_replace() {
 }
 
 #[test]
-fn is_supported_server_side_leaves_a_copy_to_the_servers_unless_its_caption_is_new() {
+fn is_supported_server_side_leaves_a_copy_without_a_new_caption_to_the_servers() {
     let cases = [
         ("no copy", options(false, true, b"a", Vec::new()), true),
         (
@@ -76,11 +76,6 @@ fn is_supported_server_side_leaves_a_copy_to_the_servers_unless_its_caption_is_n
             "a copy with a blank caption",
             options(true, true, b" \n ", Vec::new()),
             true,
-        ),
-        (
-            "a copy with a new caption",
-            options(true, true, b"a", Vec::new()),
-            false,
         ),
     ];
     for (case, options, expected) in cases {

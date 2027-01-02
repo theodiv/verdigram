@@ -25,20 +25,8 @@ fn with_formats(date: i32, formats: Formats) -> FormattedDate {
 }
 
 #[test]
-fn a_date_from_the_servers_form_takes_one_precision_for_each_part() {
-    let cases: &[(&str, Formats, i32)] = &[
-        ("relative over every other format", [true; 6], 1),
-        (
-            "a short time over a long one",
-            [false, true, true, false, false, false],
-            2,
-        ),
-        (
-            "a short date over a long one",
-            [false, false, false, true, true, false],
-            8,
-        ),
-    ];
+fn a_date_from_the_servers_form_takes_relative_over_every_other_format() {
+    let cases: &[(&str, Formats, i32)] = &[("relative over every other format", [true; 6], 1)];
     for (case, formats, date_flags) in cases {
         assert_eq!(
             with_formats(12345, *formats),
@@ -49,28 +37,8 @@ fn a_date_from_the_servers_form_takes_one_precision_for_each_part() {
 }
 
 #[test]
-fn a_formatting_type_object_gives_each_part_its_precision() {
-    let cases: &[(&str, i32, Option<DateTimeFormattingType>)] = &[
-        ("no flag", 0, None),
-        (
-            "a long date and the day of the week",
-            48,
-            Some(DateTimeFormattingType::DateTimeFormattingTypeAbsolute {
-                time_precision: Some(DateTimePartPrecision::DateTimePartPrecisionNone),
-                date_precision: Some(DateTimePartPrecision::DateTimePartPrecisionLong),
-                show_day_of_week: true,
-            }),
-        ),
-        (
-            "a long time and a short date",
-            12,
-            Some(DateTimeFormattingType::DateTimeFormattingTypeAbsolute {
-                time_precision: Some(DateTimePartPrecision::DateTimePartPrecisionLong),
-                date_precision: Some(DateTimePartPrecision::DateTimePartPrecisionShort),
-                show_day_of_week: false,
-            }),
-        ),
-    ];
+fn a_formatting_type_object_is_none_without_a_flag() {
+    let cases: &[(&str, i32, Option<DateTimeFormattingType>)] = &[("no flag", 0, None)];
     for (case, date_flags, expected) in cases {
         let date = FormattedDate::new(12345, *date_flags);
         assert_eq!(

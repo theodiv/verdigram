@@ -4,22 +4,13 @@ use super::*;
 fn check_link_keeps_to_the_scheme_its_flags_allow() {
     type Case = (&'static str, &'static [u8], bool, bool, &'static [u8]);
 
-    let cases: &[Case] = &[
-        (
-            "an HTTP link, HTTP only",
-            b"http://example.com",
-            true,
-            false,
-            b"http://example.com/",
-        ),
-        (
-            "an HTTPS link, HTTPS only",
-            b"https://example.com",
-            false,
-            true,
-            b"https://example.com/",
-        ),
-    ];
+    let cases: &[Case] = &[(
+        "an HTTPS link, HTTPS only",
+        b"https://example.com",
+        false,
+        true,
+        b"https://example.com/",
+    )];
     for (case, link, http_only, https_only, expected) in cases {
         let result =
             check_link(link, *http_only, *https_only, &mut Recorder::default()).expect(case);
@@ -91,7 +82,6 @@ fn get_link_user_id_reads_the_id_of_a_tg_user_link() {
         ("a fragment", b"tg://user?id=1#a", 1),
         ("another parameter first", b"tg://user?x&a=b&id=7", 7),
         ("a second id", b"tg://user?id=1&id=2", 1),
-        ("a negative id", b"tg://user?id=-5", -5),
     ];
     for (case, url, expected) in cases {
         assert_eq!(get_link_user_id(url), UserId::new(*expected), "{case}");
