@@ -7,6 +7,11 @@ the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Name the third-party license texts in each prebuilt archive
+  `LICENSE-THIRD-PARTY`, not `THIRD-PARTY-LICENSES.txt`.
+
 ## [0.4.0] - 2026-12-28
 
 ### Added
